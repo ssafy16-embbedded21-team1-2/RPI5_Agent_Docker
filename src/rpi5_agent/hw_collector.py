@@ -23,14 +23,13 @@ DEFAULT_UART_DEVICE_BY_ID = (
 HW_TEST_CAN_ID = 0x100
 HW_TEST_MAGIC = b"\xa5\x5a\x00"
 
-A_FAN_CMD_CAN_ID = 0x080
-A_THERMAL_STATUS_CAN_ID = 0x180
-B_FAN_STATUS_CAN_ID = 0x1C0
+A_FAN_CMD_CAN_ID = 0x100
+A_THERMAL_STATUS_CAN_ID = 0x300
+B_FAN_STATUS_CAN_ID = 0x340
 BOARD_B_A_FAN_CMD_CAN_ID = 0x100
 BOARD_B_A_THERMAL_STATUS_CAN_ID = 0x300
 BOARD_B_FAN_STATUS_CAN_ID = 0x340
 TEMP_AMBIENT_INVALID_RAW = 0x7FFF
-VIB_RMS_INVALID_RAW = 0xFFFF
 
 UART_LINE_PATTERN = re.compile(
     r"^t=(\d+) ms TEC=(\d+) REC=(\d+) LEC=(\d+) EWG=(\d+) EPV=(\d+) BOFF=(\d+) "
@@ -74,7 +73,7 @@ def parse_a_fan_cmd_frame(
     dlc: int | None = None,
     expected_can_id: int = A_FAN_CMD_CAN_ID,
 ) -> dict[str, Any]:
-    """Decode and validate a Phase 2 A_FAN_CMD (0x080) classic CAN frame."""
+    """Decode and validate a Phase 2 A_FAN_CMD (0x100) classic CAN frame."""
     raw = bytes(data)
     actual_dlc = dlc if dlc is not None else len(raw)
     if can_id == expected_can_id and actual_dlc == 8 and len(raw) == 8 and 0 <= raw[0] <= 100:
@@ -99,28 +98,25 @@ def parse_a_thermal_status_frame(
     dlc: int | None = None,
     expected_can_id: int = A_THERMAL_STATUS_CAN_ID,
 ) -> dict[str, Any]:
-    """Decode and validate a Phase 2 A_THERMAL_STATUS (0x180) classic CAN frame."""
+    """Decode and validate a Phase 2 A_THERMAL_STATUS (0x300) classic CAN frame."""
     raw = bytes(data)
     actual_dlc = dlc if dlc is not None else len(raw)
     if can_id == expected_can_id and actual_dlc == 8 and len(raw) == 8:
         temp_raw = int.from_bytes(raw[0:2], "little", signed=True)
         duty_target = raw[2]
-        vib_raw = int.from_bytes(raw[3:5], "little", signed=False)
+        # Bytes 3..4 are reserved (0x0000); vibration RMS measurement is disabled.
         a_state = raw[5] & 0x0F
         thermal_state = (raw[5] >> 4) & 0x0F
         fault_flags = raw[6]
         alive_counter = raw[7]
         if 0 <= duty_target <= 100 and a_state <= 3 and thermal_state <= 3:
             temp_valid = temp_raw != TEMP_AMBIENT_INVALID_RAW
-            vib_valid = vib_raw != VIB_RMS_INVALID_RAW
             return {
                 "valid": True,
                 "dlc": 8,
                 "temp_degc": round(temp_raw * 0.1, 1) if temp_valid else None,
                 "temp_valid": temp_valid,
                 "duty_target": duty_target,
-                "vib_rms_mg": vib_raw if vib_valid else None,
-                "vib_valid": vib_valid,
                 "a_state": a_state,
                 "thermal_state": thermal_state,
                 "fault_flags": fault_flags,
@@ -132,8 +128,6 @@ def parse_a_thermal_status_frame(
         "temp_degc": None,
         "temp_valid": None,
         "duty_target": None,
-        "vib_rms_mg": None,
-        "vib_valid": None,
         "a_state": None,
         "thermal_state": None,
         "fault_flags": None,
@@ -148,7 +142,7 @@ def parse_b_fan_status_frame(
     dlc: int | None = None,
     expected_can_id: int = B_FAN_STATUS_CAN_ID,
 ) -> dict[str, Any]:
-    """Decode and validate a Phase 2 B_FAN_STATUS (0x1C0) classic CAN frame."""
+    """Decode and validate a Phase 2 B_FAN_STATUS (0x340) classic CAN frame."""
     raw = bytes(data)
     actual_dlc = dlc if dlc is not None else len(raw)
     if can_id == expected_can_id and actual_dlc == 8 and len(raw) == 8:
@@ -195,7 +189,6 @@ def is_alive_counter_frozen(prev_counter: int | None, curr_counter: int) -> bool
 
 DEFAULT_CAN_CODECS: dict[int, Callable[..., dict[str, Any]]] = {
     HW_TEST_CAN_ID: parse_hw_test_can_frame,
-    A_FAN_CMD_CAN_ID: parse_a_fan_cmd_frame,
     A_THERMAL_STATUS_CAN_ID: parse_a_thermal_status_frame,
     B_FAN_STATUS_CAN_ID: parse_b_fan_status_frame,
 }
@@ -262,39 +255,26 @@ class CanCollectorBuffer:
         if can_id_scheme == "auto":
             routes[HW_TEST_CAN_ID] = (format_can_id(HW_TEST_CAN_ID), parse_hw_test_can_frame)
             for cid, parser in (
-                (A_FAN_CMD_CAN_ID, parse_a_fan_cmd_frame),
                 (A_THERMAL_STATUS_CAN_ID, parse_a_thermal_status_frame),
                 (B_FAN_STATUS_CAN_ID, parse_b_fan_status_frame),
-                (BOARD_B_A_THERMAL_STATUS_CAN_ID, parse_a_thermal_status_frame),
-                (BOARD_B_FAN_STATUS_CAN_ID, parse_b_fan_status_frame),
             ):
                 routes[cid] = (format_can_id(cid), partial(parser, expected_can_id=cid))
             dlc8_shared = (
-                f"{format_can_id(HW_TEST_CAN_ID)}:dlc8",
-                partial(parse_a_fan_cmd_frame, expected_can_id=HW_TEST_CAN_ID),
+                f"{format_can_id(A_FAN_CMD_CAN_ID)}:dlc8",
+                partial(parse_a_fan_cmd_frame, expected_can_id=A_FAN_CMD_CAN_ID),
             )
-        elif can_id_scheme == "pjt20":
-            routes[HW_TEST_CAN_ID] = (format_can_id(HW_TEST_CAN_ID), parse_hw_test_can_frame)
-            for cid, parser in (
-                (A_FAN_CMD_CAN_ID, parse_a_fan_cmd_frame),
-                (A_THERMAL_STATUS_CAN_ID, parse_a_thermal_status_frame),
-                (B_FAN_STATUS_CAN_ID, parse_b_fan_status_frame),
-            ):
-                routes[cid] = (format_can_id(cid), partial(parser, expected_can_id=cid))
-        else:  # board_b
-            routes[BOARD_B_A_FAN_CMD_CAN_ID] = (
-                f"{format_can_id(BOARD_B_A_FAN_CMD_CAN_ID)}:dlc8",
-                partial(parse_a_fan_cmd_frame, expected_can_id=BOARD_B_A_FAN_CMD_CAN_ID),
+        else:  # pjt20 / board_b (both use 0x100/0x300/0x340 per PJT-20 x256 fix)
+            routes[A_FAN_CMD_CAN_ID] = (
+                f"{format_can_id(A_FAN_CMD_CAN_ID)}:dlc8",
+                partial(parse_a_fan_cmd_frame, expected_can_id=A_FAN_CMD_CAN_ID),
             )
-            routes[BOARD_B_A_THERMAL_STATUS_CAN_ID] = (
-                format_can_id(BOARD_B_A_THERMAL_STATUS_CAN_ID),
-                partial(
-                    parse_a_thermal_status_frame, expected_can_id=BOARD_B_A_THERMAL_STATUS_CAN_ID
-                ),
+            routes[A_THERMAL_STATUS_CAN_ID] = (
+                format_can_id(A_THERMAL_STATUS_CAN_ID),
+                partial(parse_a_thermal_status_frame, expected_can_id=A_THERMAL_STATUS_CAN_ID),
             )
-            routes[BOARD_B_FAN_STATUS_CAN_ID] = (
-                format_can_id(BOARD_B_FAN_STATUS_CAN_ID),
-                partial(parse_b_fan_status_frame, expected_can_id=BOARD_B_FAN_STATUS_CAN_ID),
+            routes[B_FAN_STATUS_CAN_ID] = (
+                format_can_id(B_FAN_STATUS_CAN_ID),
+                partial(parse_b_fan_status_frame, expected_can_id=B_FAN_STATUS_CAN_ID),
             )
 
         for cid, parser in (
@@ -308,10 +288,8 @@ class CanCollectorBuffer:
             if cid == HW_TEST_CAN_ID:
                 if can_id_scheme == "auto":
                     dlc8_shared = (f"{format_can_id(cid)}:dlc8", bound)
-                elif can_id_scheme == "board_b":
-                    routes[cid] = (f"{format_can_id(cid)}:dlc8", bound)
                 else:
-                    routes[cid] = (format_can_id(cid), bound)
+                    routes[cid] = (f"{format_can_id(cid)}:dlc8", bound)
             else:
                 routes[cid] = (format_can_id(cid), bound)
         return routes, dlc8_shared

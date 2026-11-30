@@ -30,9 +30,9 @@ AideCanIdScheme = Literal["pjt20", "board_b", "custom"]
 
 AIDE_CAN_ID_SCHEMES: dict[Literal["pjt20", "board_b"], dict[str, str | float]] = {
     "pjt20": {
-        "a_fan_cmd_can_id": "0x080",
-        "a_thermal_status_can_id": "0x180",
-        "b_fan_status_can_id": "0x1C0",
+        "a_fan_cmd_can_id": "0x100",
+        "a_thermal_status_can_id": "0x300",
+        "b_fan_status_can_id": "0x340",
         "a_cmd_timeout_ms": 300.0,
     },
     "board_b": {
@@ -93,9 +93,9 @@ class LiveAideEcuSpecification(BaseModel):
     can_id_scheme: AideCanIdScheme = "pjt20"
     can_interface: str = "can0"
     expected_bitrate_bps: int = 500000
-    a_fan_cmd_can_id: str = "0x080"
-    a_thermal_status_can_id: str = "0x180"
-    b_fan_status_can_id: str = "0x1C0"
+    a_fan_cmd_can_id: str = "0x100"
+    a_thermal_status_can_id: str = "0x300"
+    b_fan_status_can_id: str = "0x340"
     periodic_dlc: int = 8
     periodic_interval_ms: float = Field(default=100, gt=0, allow_inf_nan=False)
     a_cmd_timeout_ms: float = Field(default=300, gt=0, allow_inf_nan=False)

@@ -42,8 +42,6 @@ DATA_FIELDS = {
         "duty_target",
         "temp_degc",
         "temp_valid",
-        "vib_rms_mg",
-        "vib_valid",
         "a_state",
         "thermal_state",
         "fault_flags",

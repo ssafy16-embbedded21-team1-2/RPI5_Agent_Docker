@@ -13,7 +13,7 @@
    * `swd.halt`, `swd.reset_halt`, `fw.st_flash`, `swd.unlock` 등은 어느 프로필에서도 자동 실행하지 않습니다.
 
 4. **구현 시 주의할 코드 함정**
-   * **`assessment.py` `decode()`**: `field_validity[field] is False`인 경우 **필수 필드(`field.is_required()`)이면 모델 전체를 `None`으로 탈락**시킵니다. 무효값(`0x7FFF`, `0xFFFF`)이 올 수 있는 `temp_degc`, `vib_rms_mg` 같은 선택 필드는 반드시 기본값(`= None`)을 두어야 합니다.
+   * **`assessment.py` `decode()`**: `field_validity[field] is False`인 경우 **필수 필드(`field.is_required()`)이면 모델 전체를 `None`으로 탈락**시킵니다. 무효값(`0x7FFF`)이 올 수 있는 `temp_degc` 같은 선택 필드는 반드시 기본값(`= None`)을 두어야 합니다.
    * **`tools/collection.py`**: `plan()`은 최대 16개 호출(`MAX_TOOL_CALLS`)만 허용하며 `(tool, target)` 쌍이 중복되면 계획을 거부합니다.
    * **`evidence_summary.py`**: LLM 입력은 `DATA_FIELDS` 화이트리스트와 스칼라 길이 제한(`<= 64`)을 통과한 항목만 포함하며 직렬화 크기는 `6,000`바이트를 넘길 수 없습니다. 원시 CAN hex 덤프나 UART 원문 로그 문자열을 전달하지 마세요.
    * **`llm.py` 한글 정규식**: Python 3 `\b`는 한글을 `\w`로 취급하므로 한글 텍스트와 영문 소스 경로 경계 매칭 시 `(?:^|[^A-Za-z0-9_])` 형태를 사용합니다.

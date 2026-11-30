@@ -30,7 +30,7 @@
 | :--- | :--- | :--- |
 | **`fixture`** (기본값) | `fixture-bench-v1` | 가상 벤치 시나리오 13종 (`POST /verify` 통과). 실물 CAN/UART 없이 PC/CI에서 항상 실행 가능 |
 | **`http_collector` + `hw_test_f103`** (Phase 1) | `hw-test-f103-v1` | `0x100` (DLC 4, `A5 5A 00 <cnt>`) + ST-LINK VCP 구간 차분(`errcb_delta`). 구현·RPi 5 실기기 검증 완료 (`PJT-12`, `PJT-26`) |
-| **`http_collector` + `aide_ecu`** (Phase 2-A) | `aide-ecu-v1` | 보드 A·B 주기 프레임(`A_FAN_CMD 0x080`, `A_THERMAL_STATUS 0x180`, `B_FAN_STATUS 0x1C0`) 디코더 + 고장·3-노드 교차 판정 구현 및 PC 테스트 완료 (`PJT-27`). `AIDE_B_FAULT_ENCODING=code|bitmask`, `AIDE_INCLUDE_UART=false|true` 지원 |
+| **`http_collector` + `aide_ecu`** (Phase 2-A) | `aide-ecu-v1` | 보드 A·B 주기 프레임(`A_FAN_CMD 0x100`, `A_THERMAL_STATUS 0x300`, `B_FAN_STATUS 0x340`) 디코더 + 고장·3-노드 교차 판정 구현 및 PC 테스트 완료 (`PJT-27`). `AIDE_B_FAULT_ENCODING=code|bitmask`, `AIDE_INCLUDE_UART=false|true` 지원 |
 
 ### 하이브리드 LLM 라우팅 (`PJT-14`, `src/rpi5_agent/llm.py`)
 * **`use_llm=true`, `llm_target="auto"` + 모든 finding이 `info` (정상)**: 모델 호출 없이 0토큰 `deterministic_template` 즉시 반환.
@@ -38,8 +38,8 @@
 * **의미 가드레일 (`validate_explanation_semantics`)**: 금지 제어 동작·정상→고장 모순·과거 크래시 현재 단정·미검증 소스 위치(`file.c:123`) 추측을 코드에서 차단.
 
 ### 팀 협의 · 실물 통합 대기 항목 (`TBD`)
-* 능동 진단 프레임 `DIAG_REQ` / `A_DIAG_RESP` / `B_DIAG_RESP` 방식 통일(`0x380`/`0x300` `UDS + ISO-TP` vs 8B 단일 프레임), 패딩(`0x00`/`0xCC`), DID 번호 배정·엔디안, `F-10` 고장 주입 명령.
-* 보드 B 주기 메시지 최종 ID·고장 형식(단일 `fault_code` vs 비트 플래그) 및 임계치(`NO_ROTATION`, `RPM_DEVIATION`) 확정.
+* 능동 진단 프레임 `DIAG_REQ` / `A_DIAG_RESP` / `B_DIAG_RESP` 방식 통일(`0x680`/`0x600` · `0x681`/`0x640` `UDS + ISO-TP` vs 8B 단일 프레임), 패딩(`0x00`/`0xCC`), DID 번호 배정·엔디안, `F-10` 고장 주입 명령.
+* 보드 B 주기 메시지 고장 형식(단일 `fault_code` vs 비트 플래그), `A_FAN_CMD` 수신 타임아웃(`300 ms` vs `500 ms`), `duty > 100` 처리 및 임계치(`NO_ROTATION`, `RPM_DEVIATION`) 확정.
 * RPi 5 실기기에서의 보드 A·B 2-보드 물리 연결 E2E 검증 (`PJT-27`).
 
 ---

@@ -21,19 +21,19 @@ description: >-
 
 ## Reference Test Frames (`PJT-20`)
 
-* `A_FAN_CMD` (`0x080`):
+* `A_FAN_CMD` (`0x100`, DLC 8):
   * 정상 (`42 °C` → 듀티 `58%`, `alive_cnt=7`): `3A 00 00 00 00 00 00 07`
   * FAILSAFE (`100%`, `alive_cnt=8`): `64 00 00 00 00 00 00 08`
-* `A_THERMAL_STATUS` (`0x180`):
-  * 정상 (`42.0 °C`, `58%`, `120 mg`, `NORMAL·정상`, 고장 없음): `A4 01 3A 78 00 01 00 07`
-  * FAILSAFE (`0x7FFF` 무효, `100%`, `120 mg`, `FAILSAFE·불명`, `TEMP_SENSOR`): `FF 7F 64 78 00 32 01 08`
-* `B_FAN_STATUS` (`0x1C0`):
+* `A_THERMAL_STATUS` (`0x300`, DLC 8, `B3~4` 예약):
+  * 정상 (`42.0 °C`, `58%`, `NORMAL·정상`, 고장 없음): `A4 01 3A 00 00 01 00 07`
+  * FAILSAFE (`0x7FFF` 무효, `100%`, `FAILSAFE·불명`, `TEMP_SENSOR`): `FF 7F 64 00 00 32 01 08`
+* `B_FAN_STATUS` (`0x340`, DLC 8):
   * 정상 (`1500 rpm`, `60%`, `RUN`, `NONE`): `DC 05 3C 02 00 00 00 07`
 
 ## Team-Consensus Gates (`TBD`)
 
 * 아래 항목은 팀 합의가 완료되기 전까지 임의 기본값을 하드코딩하지 않고 보류하거나 설정으로 분리합니다.
-  * 능동 진단 요청·응답 (`0x380`/`0x300` UDS+ISO-TP vs 8B 단일 프레임 `DIAG_REQ`/`B_DIAG_RESP`)
+  * 능동 진단 요청·응답 (`0x680`/`0x600`, `0x681`/`0x640` UDS+ISO-TP vs 8B 단일 프레임 `DIAG_REQ`/`B_DIAG_RESP`)
   * 패딩 바이트 (`0x00` vs `0xCC`), DID 번호 배정 및 데이터 엔디안, `F-10` 고장 주입 명령 형식
   * 보드 B 최종 고장 형식(단일 코드 vs 비트 플래그), `NO_ROTATION`/`RPM_DEVIATION` 임계치
 

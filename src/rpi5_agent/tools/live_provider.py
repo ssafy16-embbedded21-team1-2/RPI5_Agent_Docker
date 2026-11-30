@@ -24,8 +24,6 @@ _AIDE_CAPTURE_TARGETS: dict[str, tuple[str, tuple[str, ...]]] = {
             "temp_degc",
             "temp_valid",
             "duty_target",
-            "vib_rms_mg",
-            "vib_valid",
             "a_state",
             "thermal_state",
             "fault_flags",
@@ -358,7 +356,6 @@ class HttpHardwareProvider:
         if is_aide and call.target == "a_thermal_status" and valid_frame:
             field_validity = {
                 "temp_degc": decoded_dict.get("temp_valid"),
-                "vib_rms_mg": decoded_dict.get("vib_valid"),
             }
         return ToolResult(
             tool=call.tool,

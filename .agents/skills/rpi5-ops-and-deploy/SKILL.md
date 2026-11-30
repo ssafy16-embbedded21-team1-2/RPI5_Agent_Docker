@@ -30,7 +30,7 @@ Raspberry Pi 5 호스트에서 `RPI5_Agent_Docker`와 호스트 수집·추론 �
 3. **`.env` 모드 전환 및 컨테이너 재기동**
    * 가상 검증 모드: `EVIDENCE_PROVIDER=fixture`
    * Phase 1 (`hw_test` `0x100`): `EVIDENCE_PROVIDER=http_collector`, `LIVE_SPECIFICATION=hw_test_f103`
-   * Phase 2 (`0x080`/`0x180`/`0x1C0`): `EVIDENCE_PROVIDER=http_collector`, `LIVE_SPECIFICATION=aide_ecu`
+   * Phase 2 (`0x100`/`0x300`/`0x340`): `EVIDENCE_PROVIDER=http_collector`, `LIVE_SPECIFICATION=aide_ecu`
    ```bash
    docker compose config --quiet
    docker compose up -d --build --force-recreate

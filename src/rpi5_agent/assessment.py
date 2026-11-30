@@ -65,8 +65,6 @@ class LiveThermalStatusData(LiveCanCaptureData):
     temp_degc: float | int | None = None
     temp_valid: bool
     duty_target: int = Field(ge=0, le=100)
-    vib_rms_mg: int | None = Field(default=None, ge=0)
-    vib_valid: bool
     a_state: int = Field(ge=0, le=3)
     thermal_state: int = Field(ge=0, le=3)
     fault_flags: int = Field(ge=0, le=255)
@@ -403,9 +401,9 @@ _BOARD_A_FAULT_BITS: tuple[tuple[int, str, str, str], ...] = (
     ),
     (
         0x02,
-        "BOARD_A_FAULT_VIB_SENSOR",
+        "BOARD_A_FAULT_UNKNOWN_FLAG",
         "warning",
-        "보드 A가 진동 센서(MPU6050) 고장(0x02)을 보고했습니다.",
+        "보드 A가 예약된 fault_flags 비트(bit 1)를 보고했습니다.",
     ),
     (
         0x04,
@@ -623,13 +621,6 @@ def _assess_board_a_semantics(
                 "보드 A 주변 온도 값이 무효(0x7FFF)이지만 "
                 "fault_flags 온도 고장 비트가 미설정 상태입니다.",
                 "error",
-            )
-        )
-    if not thermal.vib_valid and not (thermal.fault_flags & 0x02) and thermal.a_state != 0:
-        findings.append(
-            finding(
-                "BOARD_A_VIB_INVALID",
-                "보드 A 진동 RMS 값이 무효(0xFFFF)입니다.",
             )
         )
 

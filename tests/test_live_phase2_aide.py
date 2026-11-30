@@ -67,7 +67,7 @@ def _build_a_thermal_bytes(
     *,
     temp_raw: int = 0x01A4,
     duty_target: int = 58,
-    vib_raw: int = 120,
+    reserved_b3_4: int = 0,
     a_state: int = 1,
     thermal_state: int = 0,
     fault_flags: int = 0,
@@ -77,7 +77,7 @@ def _build_a_thermal_bytes(
     return (
         temp_raw.to_bytes(2, "little", signed=True)
         + bytes([duty_target])
-        + vib_raw.to_bytes(2, "little", signed=False)
+        + reserved_b3_4.to_bytes(2, "little", signed=False)
         + bytes([state_byte, fault_flags, alive_cnt])
     )
 
@@ -97,35 +97,33 @@ def _build_b_fan_bytes(
 
 def _record_healthy_aide_bus(buf: CanCollectorBuffer, now: datetime) -> None:
     ts = now - timedelta(milliseconds=40)
-    buf.record_frame(0x080, bytes.fromhex("3A 00 00 00 00 00 00 07"), dlc=8, rx_utc=ts)
-    buf.record_frame(0x180, bytes.fromhex("A4 01 3A 78 00 01 00 07"), dlc=8, rx_utc=ts)
-    buf.record_frame(0x1C0, _build_b_fan_bytes(fan_rpm=1500, duty_actual=58), dlc=8, rx_utc=ts)
+    buf.record_frame(0x100, bytes.fromhex("3A 00 00 00 00 00 00 07"), dlc=8, rx_utc=ts)
+    buf.record_frame(0x300, bytes.fromhex("A4 01 3A 00 00 01 00 07"), dlc=8, rx_utc=ts)
+    buf.record_frame(0x340, _build_b_fan_bytes(fan_rpm=1500, duty_actual=58), dlc=8, rx_utc=ts)
 
 
 def test_parse_phase2_reference_frames_and_boundary_rejections():
-    cmd_ok = parse_a_fan_cmd_frame(0x080, bytes.fromhex("3A 00 00 00 00 00 00 07"), dlc=8)
+    cmd_ok = parse_a_fan_cmd_frame(0x100, bytes.fromhex("3A 00 00 00 00 00 00 07"), dlc=8)
     assert cmd_ok == {"valid": True, "dlc": 8, "duty_target": 58, "alive_counter": 7}
 
-    cmd_fail_duty = parse_a_fan_cmd_frame(0x080, bytes.fromhex("64 00 00 00 00 00 00 08"), dlc=8)
+    cmd_fail_duty = parse_a_fan_cmd_frame(0x100, bytes.fromhex("64 00 00 00 00 00 00 08"), dlc=8)
     assert cmd_fail_duty == {"valid": True, "dlc": 8, "duty_target": 100, "alive_counter": 8}
 
     assert (
-        parse_a_fan_cmd_frame(0x080, bytes.fromhex("65 00 00 00 00 00 00 08"), dlc=8)["valid"]
+        parse_a_fan_cmd_frame(0x100, bytes.fromhex("65 00 00 00 00 00 00 08"), dlc=8)["valid"]
         is False
     )
     assert (
-        parse_a_fan_cmd_frame(0x080, bytes.fromhex("3A 00 00 00 00 00 00"), dlc=7)["valid"] is False
+        parse_a_fan_cmd_frame(0x100, bytes.fromhex("3A 00 00 00 00 00 00"), dlc=7)["valid"] is False
     )
 
-    th_ok = parse_a_thermal_status_frame(0x180, bytes.fromhex("A4 01 3A 78 00 01 00 07"), dlc=8)
+    th_ok = parse_a_thermal_status_frame(0x300, bytes.fromhex("A4 01 3A 00 00 01 00 07"), dlc=8)
     assert th_ok == {
         "valid": True,
         "dlc": 8,
         "temp_degc": 42.0,
         "temp_valid": True,
         "duty_target": 58,
-        "vib_rms_mg": 120,
-        "vib_valid": True,
         "a_state": 1,
         "thermal_state": 0,
         "fault_flags": 0,
@@ -133,7 +131,7 @@ def test_parse_phase2_reference_frames_and_boundary_rejections():
     }
 
     th_failsafe = parse_a_thermal_status_frame(
-        0x180, bytes.fromhex("FF 7F 64 78 00 32 01 08"), dlc=8
+        0x300, bytes.fromhex("FF 7F 64 00 00 32 01 08"), dlc=8
     )
     assert th_failsafe["valid"] is True
     assert th_failsafe["temp_degc"] is None
@@ -144,28 +142,28 @@ def test_parse_phase2_reference_frames_and_boundary_rejections():
     assert th_failsafe["fault_flags"] == 0x01
 
     th_neg = parse_a_thermal_status_frame(
-        0x180, _build_a_thermal_bytes(temp_raw=-55, vib_raw=0xFFFF), dlc=8
+        0x300, _build_a_thermal_bytes(temp_raw=-55, reserved_b3_4=0xFFFF), dlc=8
     )
     assert th_neg["valid"] is True
     assert th_neg["temp_degc"] == -5.5
     assert th_neg["temp_valid"] is True
-    assert th_neg["vib_rms_mg"] is None
-    assert th_neg["vib_valid"] is False
+    assert "vib_rms_mg" not in th_neg
+    assert "vib_valid" not in th_neg
 
     assert (
-        parse_a_thermal_status_frame(0x180, _build_a_thermal_bytes(a_state=4), dlc=8)["valid"]
+        parse_a_thermal_status_frame(0x300, _build_a_thermal_bytes(a_state=4), dlc=8)["valid"]
         is False
     )
     assert (
-        parse_a_thermal_status_frame(0x180, _build_a_thermal_bytes(thermal_state=4), dlc=8)["valid"]
+        parse_a_thermal_status_frame(0x300, _build_a_thermal_bytes(thermal_state=4), dlc=8)["valid"]
         is False
     )
     assert (
-        parse_a_thermal_status_frame(0x180, _build_a_thermal_bytes(duty_target=101), dlc=8)["valid"]
+        parse_a_thermal_status_frame(0x300, _build_a_thermal_bytes(duty_target=101), dlc=8)["valid"]
         is False
     )
 
-    fan_ok = parse_b_fan_status_frame(0x1C0, bytes.fromhex("DC 05 3C 02 00 00 00 07"), dlc=8)
+    fan_ok = parse_b_fan_status_frame(0x340, bytes.fromhex("DC 05 3C 02 00 00 00 07"), dlc=8)
     assert fan_ok == {
         "valid": True,
         "dlc": 8,
@@ -175,9 +173,9 @@ def test_parse_phase2_reference_frames_and_boundary_rejections():
         "fault_code": 0,
         "alive_counter": 7,
     }
-    assert parse_b_fan_status_frame(0x1C0, _build_b_fan_bytes(fan_state=5), dlc=8)["valid"] is False
+    assert parse_b_fan_status_frame(0x340, _build_b_fan_bytes(fan_state=5), dlc=8)["valid"] is False
     assert (
-        parse_b_fan_status_frame(0x1C0, _build_b_fan_bytes(duty_actual=101), dlc=8)["valid"]
+        parse_b_fan_status_frame(0x340, _build_b_fan_bytes(duty_actual=101), dlc=8)["valid"]
         is False
     )
 
@@ -190,12 +188,12 @@ def test_collector_buffer_tracks_multiple_streams_and_separates_gap_from_freeze(
     t0 = datetime(2026, 11, 25, 6, 0, 0, tzinfo=UTC)
     buf = CanCollectorBuffer()
     buf.record_frame(0x100, b"\xa5\x5a\x00\x01", dlc=4, rx_utc=t0)
-    buf.record_frame(0x080, bytes.fromhex("3A 00 00 00 00 00 00 07"), dlc=8, rx_utc=t0)
-    buf.record_frame(0x180, bytes.fromhex("A4 01 3A 78 00 01 00 07"), dlc=8, rx_utc=t0)
-    # Repeat alive_cnt=7 three more times on 0x1C0 (consecutive_frozen_count == 3, gap == 0).
+    buf.record_frame(0x100, bytes.fromhex("3A 00 00 00 00 00 00 07"), dlc=8, rx_utc=t0)
+    buf.record_frame(0x300, bytes.fromhex("A4 01 3A 00 00 01 00 07"), dlc=8, rx_utc=t0)
+    # Repeat alive_cnt=7 three more times on 0x340 (consecutive_frozen_count == 3, gap == 0).
     for step in range(4):
         buf.record_frame(
-            0x1C0,
+            0x340,
             _build_b_fan_bytes(alive_cnt=7),
             dlc=8,
             rx_utc=t0 + timedelta(milliseconds=100 * step),
@@ -204,14 +202,14 @@ def test_collector_buffer_tracks_multiple_streams_and_separates_gap_from_freeze(
     snap_frozen = buf.snapshot(
         interface="can0", adapter=_adapter_up(), now=t0 + timedelta(milliseconds=320)
     )
-    assert set(snap_frozen["streams"].keys()) == {"0x100", "0x080", "0x180", "0x1C0"}
-    b_stream = snap_frozen["streams"]["0x1C0"]
+    assert set(snap_frozen["streams"].keys()) == {"0x100", "0x100:dlc8", "0x300", "0x340"}
+    b_stream = snap_frozen["streams"]["0x340"]
     assert b_stream["consecutive_frozen_count"] == 3
     assert b_stream["sequence_gap_count"] == 0
 
     # Advancing alive_cnt to 8 clears the frozen counter without adding a gap.
     buf.record_frame(
-        0x1C0,
+        0x340,
         _build_b_fan_bytes(alive_cnt=8),
         dlc=8,
         rx_utc=t0 + timedelta(milliseconds=400),
@@ -219,8 +217,8 @@ def test_collector_buffer_tracks_multiple_streams_and_separates_gap_from_freeze(
     snap_resumed = buf.snapshot(
         interface="can0", adapter=_adapter_up(), now=t0 + timedelta(milliseconds=420)
     )
-    assert snap_resumed["streams"]["0x1C0"]["consecutive_frozen_count"] == 0
-    assert snap_resumed["streams"]["0x1C0"]["sequence_gap_count"] == 0
+    assert snap_resumed["streams"]["0x340"]["consecutive_frozen_count"] == 0
+    assert snap_resumed["streams"]["0x340"]["sequence_gap_count"] == 0
 
 
 def test_healthy_3node_aide_bus_yields_all_info_and_uses_zero_token_template():
@@ -298,14 +296,14 @@ def test_healthy_3node_aide_bus_yields_all_info_and_uses_zero_token_template():
             {"THERMAL_STATE_OVER_TEMP", "BOARD_A_FAULT_TEMP_SENSOR"},
         ),
         (
-            "vib_sensor_fault_and_simultaneous_timeout",
+            "reserved_fault_bit1_and_simultaneous_timeout",
             {
-                "BOARD_A_FAULT_VIB_SENSOR",
+                "BOARD_A_FAULT_UNKNOWN_FLAG",
                 "BOARD_A_FAULT_FAN_STATUS_TIMEOUT",
                 "CROSS_BOARD_B_STATUS_ABSENT_CONFIRMED",
                 "B_FAN_STATUS_MISSING",
             },
-            {"BOARD_A_VIB_INVALID"},
+            {"BOARD_A_FAULT_VIB_SENSOR", "BOARD_A_VIB_INVALID"},
         ),
         (
             "board_a_rx_path_suspected",
@@ -341,80 +339,80 @@ def test_evaluate_live_aide_ecu_fault_and_cross_correlation_scenarios(
     buf = CanCollectorBuffer()
 
     if setup_mode == "bmp280_failsafe_ok":
-        buf.record_frame(0x080, bytes.fromhex("64 00 00 00 00 00 00 08"), dlc=8, rx_utc=ts)
-        buf.record_frame(0x180, bytes.fromhex("FF 7F 64 78 00 32 01 08"), dlc=8, rx_utc=ts)
-        buf.record_frame(0x1C0, _build_b_fan_bytes(duty_actual=100, fan_rpm=2800), dlc=8, rx_utc=ts)
+        buf.record_frame(0x100, bytes.fromhex("64 00 00 00 00 00 00 08"), dlc=8, rx_utc=ts)
+        buf.record_frame(0x300, bytes.fromhex("FF 7F 64 00 00 32 01 08"), dlc=8, rx_utc=ts)
+        buf.record_frame(0x340, _build_b_fan_bytes(duty_actual=100, fan_rpm=2800), dlc=8, rx_utc=ts)
     elif setup_mode == "bmp280_failsafe_duty_violation":
-        buf.record_frame(0x080, bytes.fromhex("3A 00 00 00 00 00 00 08"), dlc=8, rx_utc=ts)
+        buf.record_frame(0x100, bytes.fromhex("3A 00 00 00 00 00 00 08"), dlc=8, rx_utc=ts)
         buf.record_frame(
-            0x180,
+            0x300,
             _build_a_thermal_bytes(
                 temp_raw=0x7FFF, duty_target=58, a_state=2, thermal_state=3, fault_flags=0x01
             ),
             dlc=8,
             rx_utc=ts,
         )
-        buf.record_frame(0x1C0, _build_b_fan_bytes(), dlc=8, rx_utc=ts)
+        buf.record_frame(0x340, _build_b_fan_bytes(), dlc=8, rx_utc=ts)
     elif setup_mode == "over_temp_not_sensor_fault":
-        buf.record_frame(0x080, bytes.fromhex("64 00 00 00 00 00 00 09"), dlc=8, rx_utc=ts)
+        buf.record_frame(0x100, bytes.fromhex("64 00 00 00 00 00 00 09"), dlc=8, rx_utc=ts)
         buf.record_frame(
-            0x180,
+            0x300,
             _build_a_thermal_bytes(
                 temp_raw=580, duty_target=100, a_state=1, thermal_state=2, fault_flags=0x00
             ),
             dlc=8,
             rx_utc=ts,
         )
-        buf.record_frame(0x1C0, _build_b_fan_bytes(duty_actual=100, fan_rpm=2900), dlc=8, rx_utc=ts)
+        buf.record_frame(0x340, _build_b_fan_bytes(duty_actual=100, fan_rpm=2900), dlc=8, rx_utc=ts)
     elif setup_mode == "thermal_warning":
-        buf.record_frame(0x080, bytes.fromhex("55 00 00 00 00 00 00 09"), dlc=8, rx_utc=ts)
+        buf.record_frame(0x100, bytes.fromhex("55 00 00 00 00 00 00 09"), dlc=8, rx_utc=ts)
         buf.record_frame(
-            0x180,
+            0x300,
             _build_a_thermal_bytes(
                 temp_raw=490, duty_target=85, a_state=1, thermal_state=1, fault_flags=0x00
             ),
             dlc=8,
             rx_utc=ts,
         )
-        buf.record_frame(0x1C0, _build_b_fan_bytes(duty_actual=85, fan_rpm=2400), dlc=8, rx_utc=ts)
-    elif setup_mode == "vib_sensor_fault_and_simultaneous_timeout":
-        buf.record_frame(0x080, bytes.fromhex("3A 00 00 00 00 00 00 09"), dlc=8, rx_utc=ts)
+        buf.record_frame(0x340, _build_b_fan_bytes(duty_actual=85, fan_rpm=2400), dlc=8, rx_utc=ts)
+    elif setup_mode == "reserved_fault_bit1_and_simultaneous_timeout":
+        buf.record_frame(0x100, bytes.fromhex("3A 00 00 00 00 00 00 09"), dlc=8, rx_utc=ts)
         buf.record_frame(
-            0x180,
-            _build_a_thermal_bytes(vib_raw=0xFFFF, fault_flags=0x06),
+            0x300,
+            _build_a_thermal_bytes(reserved_b3_4=0xFFFF, fault_flags=0x06),
             dlc=8,
             rx_utc=ts,
         )
     elif setup_mode == "board_a_rx_path_suspected":
-        buf.record_frame(0x080, bytes.fromhex("3A 00 00 00 00 00 00 09"), dlc=8, rx_utc=ts)
+        buf.record_frame(0x100, bytes.fromhex("3A 00 00 00 00 00 00 09"), dlc=8, rx_utc=ts)
         buf.record_frame(
-            0x180,
+            0x300,
             _build_a_thermal_bytes(fault_flags=0x04),
             dlc=8,
             rx_utc=ts,
         )
-        buf.record_frame(0x1C0, _build_b_fan_bytes(), dlc=8, rx_utc=ts)
+        buf.record_frame(0x340, _build_b_fan_bytes(), dlc=8, rx_utc=ts)
     elif setup_mode == "board_a_cmd_absent_confirmed":
-        buf.record_frame(0x180, _build_a_thermal_bytes(fault_flags=0x08), dlc=8, rx_utc=ts)
+        buf.record_frame(0x300, _build_a_thermal_bytes(fault_flags=0x08), dlc=8, rx_utc=ts)
         buf.record_frame(
-            0x1C0,
+            0x340,
             _build_b_fan_bytes(fan_state=3, fault_code=0x03),
             dlc=8,
             rx_utc=ts,
         )
     elif setup_mode == "board_b_rx_path_suspected":
-        buf.record_frame(0x080, bytes.fromhex("3A 00 00 00 00 00 00 09"), dlc=8, rx_utc=ts)
-        buf.record_frame(0x180, _build_a_thermal_bytes(fault_flags=0x08), dlc=8, rx_utc=ts)
+        buf.record_frame(0x100, bytes.fromhex("3A 00 00 00 00 00 00 09"), dlc=8, rx_utc=ts)
+        buf.record_frame(0x300, _build_a_thermal_bytes(fault_flags=0x08), dlc=8, rx_utc=ts)
         buf.record_frame(
-            0x1C0,
+            0x340,
             _build_b_fan_bytes(fan_state=3, fault_code=0x03),
             dlc=8,
             rx_utc=ts,
         )
     elif setup_mode == "test_modes_active":
-        buf.record_frame(0x080, bytes.fromhex("64 00 00 00 00 00 00 09"), dlc=8, rx_utc=ts)
+        buf.record_frame(0x100, bytes.fromhex("64 00 00 00 00 00 00 09"), dlc=8, rx_utc=ts)
         buf.record_frame(
-            0x180,
+            0x300,
             _build_a_thermal_bytes(
                 temp_raw=0x7FFF, duty_target=100, a_state=3, thermal_state=3, fault_flags=0x01
             ),
@@ -422,7 +420,7 @@ def test_evaluate_live_aide_ecu_fault_and_cross_correlation_scenarios(
             rx_utc=ts,
         )
         buf.record_frame(
-            0x1C0,
+            0x340,
             _build_b_fan_bytes(fan_rpm=0, duty_actual=0, fan_state=4, fault_code=0x01),
             dlc=8,
             rx_utc=ts,
@@ -448,23 +446,23 @@ def test_alive_freeze_vs_gap_and_bitmask_fault_encoding_and_bus_off_guard():
     now = datetime.now(UTC)
     buf = CanCollectorBuffer()
     buf.record_frame(
-        0x080,
+        0x100,
         bytes.fromhex("3A 00 00 00 00 00 00 01"),
         dlc=8,
         rx_utc=now - timedelta(milliseconds=220),
     )
     buf.record_frame(
-        0x080,
+        0x100,
         bytes.fromhex("3A 00 00 00 00 00 00 04"),
         dlc=8,
         rx_utc=now - timedelta(milliseconds=20),
     )
     buf.record_frame(
-        0x180, _build_a_thermal_bytes(alive_cnt=5), dlc=8, rx_utc=now - timedelta(milliseconds=20)
+        0x300, _build_a_thermal_bytes(alive_cnt=5), dlc=8, rx_utc=now - timedelta(milliseconds=20)
     )
     for step in range(4):
         buf.record_frame(
-            0x1C0,
+            0x340,
             _build_b_fan_bytes(fan_state=3, fault_code=0x03, alive_cnt=9),
             dlc=8,
             rx_utc=now - timedelta(milliseconds=320 - 100 * step),
@@ -493,10 +491,10 @@ def test_alive_freeze_vs_gap_and_bitmask_fault_encoding_and_bus_off_guard():
     # Bitmask fault decoding when B_FAN_STATUS is fresh.
     buf2 = CanCollectorBuffer()
     ts = now - timedelta(milliseconds=20)
-    buf2.record_frame(0x080, bytes.fromhex("3A 00 00 00 00 00 00 01"), dlc=8, rx_utc=ts)
-    buf2.record_frame(0x180, _build_a_thermal_bytes(alive_cnt=1), dlc=8, rx_utc=ts)
+    buf2.record_frame(0x100, bytes.fromhex("3A 00 00 00 00 00 00 01"), dlc=8, rx_utc=ts)
+    buf2.record_frame(0x300, _build_a_thermal_bytes(alive_cnt=1), dlc=8, rx_utc=ts)
     buf2.record_frame(
-        0x1C0, _build_b_fan_bytes(fan_state=3, fault_code=0x03, alive_cnt=1), dlc=8, rx_utc=ts
+        0x340, _build_b_fan_bytes(fan_state=3, fault_code=0x03, alive_cnt=1), dlc=8, rx_utc=ts
     )
     server2, worker2, base_url2 = _start_test_collector(
         buf2, UartCollectorBuffer(discard_initial_partial=False)
@@ -716,7 +714,7 @@ def test_board_b_scheme_e2e_vcan_adapter_and_configurable_timeout():
     ts = now - timedelta(milliseconds=40)
     buf = CanCollectorBuffer(can_id_scheme="board_b")
     buf.record_frame(0x100, bytes.fromhex("3A 00 00 00 00 00 00 07"), dlc=8, rx_utc=ts)
-    buf.record_frame(0x300, bytes.fromhex("A4 01 3A 78 00 01 00 07"), dlc=8, rx_utc=ts)
+    buf.record_frame(0x300, bytes.fromhex("A4 01 3A 00 00 01 00 07"), dlc=8, rx_utc=ts)
     buf.record_frame(0x340, bytes.fromhex("DC 05 3C 02 00 00 00 07"), dlc=8, rx_utc=ts)
 
     server = create_collector_http_server(
@@ -764,14 +762,9 @@ def test_board_b_scheme_e2e_vcan_adapter_and_configurable_timeout():
     age_400_buf = CanCollectorBuffer(can_id_scheme="auto")
     ts_380 = age_now - timedelta(milliseconds=380)
     ts_fresh = age_now - timedelta(milliseconds=20)
-    age_400_buf.record_frame(0x080, bytes.fromhex("3A 00 00 00 00 00 00 07"), dlc=8, rx_utc=ts_380)
-    age_400_buf.record_frame(
-        0x180, bytes.fromhex("A4 01 3A 78 00 01 00 07"), dlc=8, rx_utc=ts_fresh
-    )
-    age_400_buf.record_frame(0x1C0, _build_b_fan_bytes(), dlc=8, rx_utc=ts_fresh)
     age_400_buf.record_frame(0x100, bytes.fromhex("3A 00 00 00 00 00 00 07"), dlc=8, rx_utc=ts_380)
     age_400_buf.record_frame(
-        0x300, bytes.fromhex("A4 01 3A 78 00 01 00 07"), dlc=8, rx_utc=ts_fresh
+        0x300, bytes.fromhex("A4 01 3A 00 00 01 00 07"), dlc=8, rx_utc=ts_fresh
     )
     age_400_buf.record_frame(0x340, _build_b_fan_bytes(), dlc=8, rx_utc=ts_fresh)
 
@@ -843,7 +836,9 @@ def test_aide_config_blank_overrides_custom_normalization_and_validation():
     default_spec = build_live_specification(blank_settings)
     assert isinstance(default_spec, LiveAideEcuSpecification)
     assert default_spec.can_id_scheme == "pjt20"
-    assert default_spec.a_fan_cmd_can_id == "0x080"
+    assert default_spec.a_fan_cmd_can_id == "0x100"
+    assert default_spec.a_thermal_status_can_id == "0x300"
+    assert default_spec.b_fan_status_can_id == "0x340"
 
     custom_spec = build_live_specification(
         Settings(
