@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RPi 5 Diagnostic Console</title>
+  <link rel="stylesheet" href="/static/styles.css?v=0.1.0" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-group">
+      <span id="conn-dot" class="status-dot muted" aria-hidden="true"></span>
+      <div>
+        <h1 class="app-title">RPi 5 Diagnostic Console</h1>
+        <p id="subtitle-meta" class="subtitle-meta">초기 연결 확인 중...</p>
+      </div>
+    </div>
+
+    <div class="badge-strip">
+      <span id="mode-badge" class="pill pill-muted">MODE: -</span>
+      <span id="spec-badge" class="pill pill-muted">SPEC: -</span>
+      <span id="bus-badge" class="pill pill-muted">CAN: -</span>
+    </div>
+
+    <div class="toolbar">
+      <button id="refresh-now-btn" type="button" class="btn">즉시 진단</button>
+      <label class="toggle-chip" for="auto-poll-toggle">
+        <input id="auto-poll-toggle" type="checkbox" />
+        <span>자동 갱신</span>
+      </label>
+      <select id="poll-interval-select" class="select-input" aria-label="폴링 주기">
+        <option value="1000" selected>1.0초</option>
+        <option value="2000">2.0초</option>
+        <option value="5000">5.0초</option>
+      </select>
+      <button id="theme-toggle" type="button" class="btn btn-ghost" title="라이트/다크 테마 전환">
+        라이트 테마
+      </button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="alert-banner" class="alert-banner hidden" role="status"></div>
+
+    <!-- Fixture 전용 제어 바 -->
+    <section id="fixture-controls" class="panel fixture-bar hidden" aria-label="가상 시나리오 제어">
+      <div class="fixture-row">
+        <div class="fixture-left">
+          <span class="section-tag">가상 벤치 (Fixture)</span>
+          <label for="scenario-select" class="sr-only">시나리오 선택</label>
+          <select id="scenario-select" class="select-input"></select>
+          <button id="run-scenario-btn" type="button" class="btn btn-primary">시나리오 진단</button>
+        </div>
+        <div class="fixture-right">
+          <button id="verify-all-btn" type="button" class="btn">13종 전체 회귀 검증 (/verify)</button>
+        </div>
+      </div>
+      <div id="verify-results-wrap" class="verify-wrap hidden">
+        <div class="verify-summary-row">
+          <strong id="verify-summary-text">검증 대기</strong>
+          <button id="close-verify-btn" type="button" class="btn btn-small btn-ghost">접기</button>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>시나리오</th>
+                <th>결과</th>
+                <th>기대 코드</th>
+                <th>실제 Findings</th>
+              </tr>
+            </thead>
+            <tbody id="verify-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Phase 2 (aide-ecu-v1) 3-노드 실시간 관제 뷰 -->
+    <section id="aide-topology-section" class="topology-grid hidden" aria-label="3-노드 ECU 관제">
+      <article class="panel node-card">
+        <div class="card-header">
+          <div>
+            <span class="node-kicker">NODE 0 · STM32F103RB</span>
+            <h2>보드 A · 열관리 제어기</h2>
+          </div>
+          <span id="board-a-state-pill" class="pill pill-muted">-</span>
+        </div>
+        <div class="metric-pair">
+          <div class="metric-box">
+            <span class="metric-label">주변 온도 (BMP280)</span>
+            <strong id="board-a-temp" class="metric-value mono">--.- °C</strong>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">목표 팬 듀티</span>
+            <strong id="board-a-duty" class="metric-value mono">--%</strong>
+          </div>
+        </div>
+        <div class="meter-track" aria-hidden="true">
+          <div id="board-a-duty-bar" class="meter-fill" style="width: 0%"></div>
+        </div>
+        <div class="kv-list">
+          <div class="kv-row">
+            <span>열관리 구간</span>
+            <span id="board-a-thermal" class="pill pill-muted">-</span>
+          </div>
+          <div class="kv-row">
+            <span>고장 플래그 (B6)</span>
+            <div id="board-a-faults" class="chip-wrap"></div>
+          </div>
+        </div>
+      </article>
+
+      <article class="panel node-card">
+        <div class="card-header">
+          <div>
+            <span class="node-kicker">500 kbit/s · Standard 11-bit</span>
+            <h2>Classic CAN 버스</h2>
+          </div>
+          <span id="can-adapter-pill" class="pill pill-muted">-</span>
+        </div>
+        <div class="bus-counters mono">
+          <span>RX <strong id="can-rx-pkts">-</strong></span>
+          <span>TX <strong id="can-tx-pkts">-</strong></span>
+          <span>BusErr <strong id="can-bus-err">-</strong></span>
+          <span>RxErr <strong id="can-rx-err">-</strong></span>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table compact-table">
+            <thead>
+              <tr>
+                <th>프레임</th>
+                <th>ID</th>
+                <th>상태</th>
+                <th>경과</th>
+                <th>Alive</th>
+                <th>누락/정지</th>
+              </tr>
+            </thead>
+            <tbody id="can-streams-tbody"></tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="panel node-card">
+        <div class="card-header">
+          <div>
+            <span class="node-kicker">NODE 1 · STM32F103RB</span>
+            <h2>보드 B · 스마트 냉각팬</h2>
+          </div>
+          <span id="board-b-state-pill" class="pill pill-muted">-</span>
+        </div>
+        <div class="metric-pair">
+          <div class="metric-box">
+            <span class="metric-label">실측 회전수 (홀 센서)</span>
+            <strong id="board-b-rpm" class="metric-value mono">---- RPM</strong>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">적용 듀티</span>
+            <strong id="board-b-duty" class="metric-value mono">--%</strong>
+          </div>
+        </div>
+        <div class="meter-track" aria-hidden="true">
+          <div id="board-b-duty-bar" class="meter-fill accent-secondary" style="width: 0%"></div>
+        </div>
+        <div class="kv-list">
+          <div class="kv-row">
+            <span>팬 고장 코드 (B4)</span>
+            <div id="board-b-faults" class="chip-wrap"></div>
+          </div>
+          <div id="uart-summary-row" class="kv-row hidden">
+            <span>보조 UART 차분</span>
+            <span id="uart-summary-text" class="mono text-sm">-</span>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <section id="trend-section" class="panel hidden" aria-label="실시간 신호 추이">
+      <div class="panel-header">
+        <div>
+          <h2>실시간 텔레메트리 추이 (최근 60 샘플)</h2>
+          <p class="panel-sub">브라우저 링 버퍼 기준 (호스트 디스크 쓰기 없음)</p>
+        </div>
+        <div class="legend-row">
+          <span class="legend-item"><i class="legend-swatch swatch-temp"></i>온도 (°C)</span>
+          <span class="legend-item"><i class="legend-swatch swatch-duty"></i>목표 듀티 (%)</span>
+          <span class="legend-item"><i class="legend-swatch swatch-rpm"></i>회전수 (×30 RPM)</span>
+        </div>
+      </div>
+      <div class="canvas-wrap">
+        <canvas id="trend-canvas" width="960" height="180"></canvas>
+      </div>
+    </section>
+
+    <section id="generic-evidence-section" class="panel" aria-label="수집 증거 요약">
+      <div class="panel-header">
+        <h2>수집 증거 요약 (Evidence Cards)</h2>
+        <span id="evidence-count-badge" class="pill pill-muted">0건</span>
+      </div>
+      <div id="generic-evidence-grid" class="evidence-card-grid"></div>
+    </section>
+
+    <section class="split-grid" aria-label="판정 및 AI 설명">
+      <article class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>결정적 판정 (Findings)</h2>
+            <p class="panel-sub">Python 규칙 엔진 판정 결과 (LLM 미개입)</p>
+          </div>
+          <span id="findings-summary-pill" class="pill pill-muted">대기 중</span>
+        </div>
+        <ul id="findings-list" class="findings-list"></ul>
+      </article>
+
+      <article class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>AI 원인 · 점검 가이드</h2>
+            <p class="panel-sub">하이브리드 라우팅 (0토큰 템플릿 / 로컬 Qwen / 외부 Pamout)</p>
+          </div>
+          <div class="ai-controls">
+            <label for="llm-target-select" class="sr-only">모델 대상 선택</label>
+            <select id="llm-target-select" class="select-input">
+              <option value="auto" selected>auto (자동 라우팅)</option>
+              <option value="local">local (온디바이스 Qwen)</option>
+              <option value="external">external (외부 Pamout)</option>
+            </select>
+            <button id="ai-analyze-btn" type="button" class="btn btn-primary">AI 분석 실행</button>
+          </div>
+        </div>
+
+        <div id="ai-routing-bar" class="routing-bar">
+          <span id="ai-status-pill" class="pill pill-muted">미실행</span>
+          <span id="ai-routing-detail" class="mono text-sm">수동 실행 시 폴링 충돌 없이 분석을 요청합니다.</span>
+        </div>
+
+        <div class="ai-boxes">
+          <div class="ai-box">
+            <span class="ai-label">원인 후보 (hypothesis)</span>
+            <p id="ai-hypothesis" class="ai-text">버튼을 눌러 AI 분석을 요청하세요.</p>
+          </div>
+          <div class="ai-box">
+            <span class="ai-label">다음 점검 순서 (next_check)</span>
+            <p id="ai-next-check" class="ai-text">-</p>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <section id="event-log" class="panel" aria-label="이벤트 타임라인 로그">
+      <div class="panel-header">
+        <div class="log-title-group">
+          <h2>이벤트 타임라인 로그</h2>
+          <span id="event-log-count" class="pill pill-muted">0건</span>
+        </div>
+        <div class="log-controls">
+          <button id="log-filter-all" type="button" class="btn btn-small btn-active">전체</button>
+          <button id="log-filter-warn" type="button" class="btn btn-small btn-ghost">이상·전이만</button>
+          <button id="clear-log-btn" type="button" class="btn btn-small btn-ghost">로그 지우기</button>
+        </div>
+      </div>
+      <ul id="event-log-list" class="event-log-list"></ul>
+    </section>
+
+    <details class="panel raw-details">
+      <summary class="raw-summary">원시 진단 응답 (Diagnosis &amp; Evidence JSON) 펼쳐보기</summary>
+      <pre id="raw-json-pre" class="raw-pre mono">{}</pre>
+    </details>
+  </main>
+
+  <script src="/static/app.js?v=0.1.0" defer></script>
+</body>
+</html>

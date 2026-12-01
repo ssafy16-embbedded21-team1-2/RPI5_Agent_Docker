@@ -62,7 +62,8 @@ uv run python scripts/smoke_test.py
 
 ## 5. 핵심 코드 · 문서 지도
 
-* `src/rpi5_agent/api.py`: FastAPI 엔드포인트 (`/health`, `/scenarios`, `/capabilities`, `/diagnose`, `/verify`) 및 동시 요청 1건 제한 (`BoundedSemaphore(1)`).
+* `src/rpi5_agent/api.py`: FastAPI 엔드포인트 (`/`, `/health`, `/scenarios`, `/capabilities`, `/diagnose`, `/verify`) 및 동시 요청 1건 제한 (`BoundedSemaphore(1)`).
+* `src/rpi5_agent/static/`: FastAPI 내장 오프라인 원격 관제 웹 대시보드 (`index.html`, `styles.css`, `app.js` — 3-노드 실시간 관제, 이벤트 타임라인 로그, 라이트/다크 테마).
 * `src/rpi5_agent/config.py`: `Settings` 및 `build_live_specification()` (`hw_test_f103` / `aide_ecu` 분기).
 * `src/rpi5_agent/specification.py`: `FIXTURE_SPECIFICATION`, `HW_TEST_SPECIFICATION`, `AIDE_ECU_SPECIFICATION`.
 * `src/rpi5_agent/hw_collector.py` & `scripts/run_hw_collector.py`: 호스트 읽기 전용 CAN/UART 수집 엔진 및 HTTP 브리지 (`:8090`).

@@ -1,7 +1,10 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 from threading import BoundedSemaphore
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from rpi5_agent.config import Settings, build_live_specification
 from rpi5_agent.llm import RoutedSummarizer
@@ -16,6 +19,8 @@ from rpi5_agent.verification import (
     verify_fixture,
 )
 from rpi5_agent.workflow import Summarizer, build_workflow
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
 def create_app(
@@ -49,6 +54,11 @@ def create_app(
         yield
 
     app = FastAPI(title="RPi 5 Diagnostic Agent", version="0.1.0", lifespan=lifespan)
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+    @app.get("/", include_in_schema=False)
+    def dashboard() -> FileResponse:
+        return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
     @app.get("/health")
     def health() -> dict:
