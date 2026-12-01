@@ -52,6 +52,19 @@ _UNVERIFIED_SYMBOL_CODES = frozenset(
     {"SYMBOLS_MISSING", "SYMBOL_BUILD_MISMATCH", "CRASH_SOURCE_LOCATION_UNKNOWN"}
 )
 _SOURCE_LINE_RE = re.compile(r"(?:^|[^A-Za-z0-9_])[A-Za-z0-9_]+\.(?:c|h|cpp|hpp):\d+(?!\d)")
+_JSON_CODE_FENCE_RE = re.compile(
+    r"^```(?:json|JSON)?[ \t]*\r?\n(.*?)\r?\n```$",
+    re.DOTALL,
+)
+
+
+def _extract_json_payload(raw_content: str) -> str:
+    """Unwrap a single top-level Markdown code fence when no outer prose is present."""
+    stripped = raw_content.strip()
+    match = _JSON_CODE_FENCE_RE.fullmatch(stripped)
+    if match is not None:
+        return match.group(1).strip()
+    return raw_content
 
 
 def _summarize_validation_error(exc: ValidationError) -> str:
@@ -193,7 +206,9 @@ class ChatSummarizer:
         if not isinstance(response.content, str) or not response.content.strip():
             raise SummaryError("invalid_model_output", metadata, error_detail="empty_content")
         try:
-            explanation = ModelExplanation.model_validate_json(response.content)
+            explanation = ModelExplanation.model_validate_json(
+                _extract_json_payload(response.content)
+            )
         except ValidationError as exc:
             raise SummaryError(
                 "invalid_model_output",

@@ -531,3 +531,50 @@ def test_validation_error_detail_is_sanitized_and_observable(model_server):
         "field=hypothesis,type=string_too_long,len=51"
     )
     assert too_long not in json.dumps(result, ensure_ascii=False)
+
+
+@pytest.mark.parametrize(
+    "fence_template",
+    [
+        "```json\n{payload}\n```",
+        "```\n{payload}\n```",
+        "\n  ```JSON  \n{payload}\n```  \n",
+    ],
+)
+def test_single_markdown_json_fence_is_unwrapped_for_valid_explanation(
+    model_server, fence_template
+):
+    base_url, _, reply = model_server
+    reply["content"] = fence_template.format(
+        payload=json.dumps(VALID_EXPLANATION, ensure_ascii=False, indent=2)
+    )
+    result, fallback = request_diagnosis(base_url)
+    assert result["llm_status"] == "generated"
+    assert result["llm_error"] is None
+    assert result["explanation"] == VALID_EXPLANATION
+    assert result["summary"].startswith(fallback["summary"])
+
+
+@pytest.mark.parametrize(
+    "bad_fenced_content",
+    [
+        f"결과:\n```json\n{json.dumps(VALID_EXPLANATION, ensure_ascii=False)}\n```",
+        f"```json\n{json.dumps(VALID_EXPLANATION, ensure_ascii=False)}\n```\n참고",
+        "```json\n"
+        + json.dumps({**VALID_EXPLANATION, "command": "reset"}, ensure_ascii=False)
+        + "\n```",
+        "```json\n"
+        + json.dumps({**VALID_EXPLANATION, "hypothesis": "가" * 51}, ensure_ascii=False)
+        + "\n```",
+    ],
+)
+def test_fenced_output_with_outer_prose_or_schema_violation_is_rejected(
+    model_server, bad_fenced_content
+):
+    base_url, _, reply = model_server
+    reply["content"] = bad_fenced_content
+    result, fallback = request_diagnosis(base_url)
+    assert result["llm_status"] == "unavailable"
+    assert result["llm_error"] == "invalid_model_output"
+    assert result["explanation"] is None
+    assert result["summary"] == fallback["summary"]
