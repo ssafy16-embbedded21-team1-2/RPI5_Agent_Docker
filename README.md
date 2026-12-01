@@ -115,6 +115,8 @@ PC 브라우저에서 `http://127.0.0.1:18000/`(관제 대시보드) 또는 `htt
 Tailscale 망이나 LAN에 직접 공개하려면 `.env`의 `AGENT_BIND`를 본인 RPi Tailscale IP 등으로 변경해야 합니다.
 현재 API에는 인증이 없으므로 기본 설정은 로컬 접속과 SSH 터널을 전제로 합니다.
 
+> Windows PowerShell에서 `pi` 비밀번호가 필요한 비대화형 SSH 접속·터널 실행 시에는 형제 저장소 `ssafy_embedded_pjt_setup`의 `utils/askpass_rpi.bat`을 `SSH_ASKPASS`(`SSH_ASKPASS_REQUIRE="force"`, `DISPLAY="1"`)로 지정하거나 `utils/ssh_rpi.ps1`을 활용할 수 있습니다.
+
 ## 4. 호스트 Qwen / llama-server 연결
 
 기존 STM32 설정 레포의 `scripts/run_qwen3b_server.sh`를 그대로 호스트에서 실행할 수 있습니다.

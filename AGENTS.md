@@ -73,6 +73,7 @@ uv run python scripts/smoke_test.py
 * `deploy/systemd/`: RPi 5 `can0`·`rpi5-hw-collector`·`llama-server` 상시 기동 스크립트.
 * [docs/실측_CAN_UART_연동_설계.md](docs/실측_CAN_UART_연동_설계.md): 실측 파이프라인 및 Phase 2 본 규약 연동 상세 설계서.
 * `.agents/rules/` · `.agents/skills/`: 세부 안전 규칙 및 작업별 런북(모든 에이전트/사람 공용).
+* **RPi 5 비대화형 SSH 인증**: Windows 환경에서 RPi 5 접속·배포 시 `pi` 비밀번호가 필요하면 형제 저장소의 `../ssafy_embedded_pjt_setup/utils/askpass_rpi.bat`을 `SSH_ASKPASS`(`SSH_ASKPASS_REQUIRE=force`, `DISPLAY=1`)로 사용합니다. 세부 절차는 `.agents/skills/rpi5-ops-and-deploy/SKILL.md`를 따릅니다.
 
 ---
 
