@@ -59,3 +59,20 @@ ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 "pi@$target" "hostname"
    ```
    * `scripts/smoke_test.py`는 `httpx`에 의존하므로 시스템 `python3`에 패키지가 없으면 `uv run python scripts/smoke_test.py`로 실행합니다.
    * `/health`의 `200 OK`는 API 프로세스 생존 여부만 의미하며 모델·CAN 연결 성공을 보장하지 않습니다. 실물 CAN 상태는 `/capabilities`와 `POST /diagnose` 결과의 `findings`로 확인합니다.
+
+## HAT 일시 교체 (Sense HAT ↔ CAN HAT 모드 전환)
+
+실습 등으로 CAN HAT를 잠시 분리하고 Sense HAT을 장착할 때는 `deploy/systemd/rpi5_hat_mode.py` (`/usr/local/bin/rpi5-hat-mode`)를 사용해 핀/IRQ 충돌(`GPIO24`/`GPIO25`, SPI0/SPI1 `mcp2515`)과 상주 서비스(`llama-server`, `hw-collector`, `can0`, Agent 컨테이너)를 안전하게 일괄 전환·복구합니다.
+
+```bash
+# 현재 부팅 오버레이·서비스·컨테이너·스냅샷 상태 확인
+rpi5-hat-mode status
+
+# Sense HAT 모드로 전환 (/etc/rpi5-hat-mode/config.txt.project 백업 후 config.txt 전환 + 서비스/컨테이너 중지)
+sudo rpi5-hat-mode sensehat
+# -> 반드시 sudo poweroff 후 전원선을 분리한 상태에서 CAN HAT 제거 및 Sense HAT 장착
+
+# 프로젝트(CAN HAT) 환경으로 복구 (원본 config.txt.project 바이트 동일 복원 + 서비스/컨테이너 재기동)
+sudo rpi5-hat-mode project
+# -> 전원 차단 상태에서 CAN HAT 재장착 후 전원 인가 (또는 이미 장착된 경우 sudo reboot)
+```

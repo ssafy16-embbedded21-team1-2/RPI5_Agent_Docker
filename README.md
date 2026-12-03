@@ -386,6 +386,19 @@ docker compose down
 컨테이너는 일반 사용자로 실행되며 기본 파일시스템은 읽기 전용입니다.
 기록 저장을 추가할 때는 `data/` 등에 필요한 볼륨과 쓰기 권한을 별도로 설정합니다.
 
+### 7-1. Sense HAT 일시 사용 및 프로젝트 환경 복구 (`rpi5-hat-mode`)
+
+실습 등의 사유로 RPi 5에서 잠시 CAN HAT(`MCP2515`)을 분리하고 Sense HAT을 사용할 때는 `deploy/systemd/rpi5_hat_mode.py`(설치 시 `/usr/local/bin/rpi5-hat-mode`)로 부팅 오버레이와 상주 서비스를 함께 전환·복구할 수 있습니다.
+
+```bash
+rpi5-hat-mode status         # 현재 config.txt / 커널 장치 / systemd / 컨테이너 상태 확인
+sudo rpi5-hat-mode sensehat  # 원본 config.txt 백업 후 SPI·CAN 비활성화 + rpi-sense 활성화 + 상주 서비스·컨테이너 중지
+sudo rpi5-hat-mode project   # 원본 config.txt 복원 + rpi5-can0/hw-collector/llama/컨테이너 일괄 복구
+```
+
+> [!CAUTION]
+> HAT 탈착·장착은 반드시 `sudo poweroff` 및 전원 케이블 분리 후 진행하세요. `sensehat` 모드에서는 `GPIO24`·`GPIO25`(CAN 인터럽트)와 SPI0/SPI1 핀 충돌을 막기 위해 `mcp2515`·`spi1-3cs`·`dtparam=spi=on`을 비활성화하며, `project` 실행 시 `/etc/rpi5-hat-mode/config.txt.project` 스냅샷으로 원본을 그대로 복원합니다.
+
 ## 8. 다음 개발 단계
 
 첫 검증은 지정한 장비·펌웨어·규약·정상 기준 아래 정상/원본 갱신 지연/로컬 Bus-Off를 구분하는 범위입니다.
