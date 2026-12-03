@@ -578,3 +578,53 @@ def test_fenced_output_with_outer_prose_or_schema_violation_is_rejected(
     assert result["llm_error"] == "invalid_model_output"
     assert result["explanation"] is None
     assert result["summary"] == fallback["summary"]
+
+
+def test_aide_ecu_live_evidence_uses_phase2_prompt_targets(model_server):
+    from datetime import UTC, datetime
+
+    from rpi5_agent.llm import ChatSummarizer
+    from rpi5_agent.models import Finding, ToolResult
+
+    base_url, requests, _ = model_server
+    settings = Settings(_env_file=None, llm_enabled=True, llm_base_url=base_url)
+    summarizer = ChatSummarizer(settings)
+
+    now = datetime.now(UTC)
+    evidence = [
+        ToolResult(
+            tool="can.bus_state",
+            target="can0",
+            timestamp=now,
+            status="ok",
+            source="live_can",
+            schema_version="aide-ecu-v1",
+            data={"state": "active", "operstate": "UP", "can_state": "ERROR-ACTIVE"},
+        ),
+        ToolResult(
+            tool="can.capture",
+            target="b_fan_status",
+            timestamp=now,
+            status="ok",
+            source="live_can",
+            schema_version="aide-ecu-v1",
+            freshness="fresh",
+            validity="valid",
+            data={"fan_rpm": 0, "duty_actual": 58, "fan_state": 3, "fault_code": 1},
+        ),
+    ]
+    findings = [
+        Finding(
+            code="FAN_FAULT_NO_ROTATION",
+            severity="error",
+            message="보드 B가 냉각팬 무회전 고장(NO_ROTATION, 0x01)을 보고했습니다.",
+        )
+    ]
+
+    result = summarizer.summarize(evidence, findings)
+    assert result.explanation.model_dump() == VALID_EXPLANATION
+    system_prompt = requests[0][1]["messages"][0]["content"]
+    assert "실측 CAN·UART" in system_prompt
+    assert "BMP280" in system_prompt
+    assert "냉각팬" in system_prompt
+    assert "빌드·심벌" not in system_prompt

@@ -146,6 +146,14 @@ class ChatSummarizer:
             if payload.get("mode") == "live"
             else "가상 데이터의 findings에 대한 진단 보조 설명을 작성하세요. "
         )
+        is_aide = payload.get("assessment_specification", {}).get("id") == "aide-ecu-v1"
+        check_targets = (
+            "온도 센서(BMP280), 냉각팬 구동·홀 센서, CAN 통신 주기·수신 경로·물리 배선·종단저항, "
+            "전원, 태스크 상태를 점검 대상으로 제시하세요. "
+            if is_aide
+            else "통신 주기, 물리 배선·종단저항, 전원, 어댑터 상태, "
+            "빌드·심벌 일치 여부를 점검 대상으로 제시하세요. "
+        )
         messages = [
             SystemMessage(
                 content=(
@@ -153,9 +161,8 @@ class ChatSummarizer:
                     "두 필드만 가진 JSON을 출력하세요. "
                     "각 값은 한국어 한 문장, 50자 이내의 단일 행으로 작성하세요. "
                     "입력된 findings의 warning·error 항목과 evidence 수치만 근거로 삼아 "
-                    "통신 주기, 물리 배선·종단저항, 전원, 어댑터 상태, "
-                    "빌드·심벌 일치 여부를 점검 대상으로 제시하세요. "
-                    "원인은 단정하지 말고 가능성으로 서술하며, 근거가 부족하면 "
+                    + check_targets
+                    + "원인은 단정하지 말고 가능성으로 서술하며, 근거가 부족하면 "
                     "'현재 증거만으로 원인을 특정할 수 없습니다.'라고 쓰세요. "
                     "capture_boot_id나 record_build_id가 현재와 다르면 "
                     "과거 부팅/빌드 사건임을 구분하세요."
