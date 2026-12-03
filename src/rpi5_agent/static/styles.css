@@ -633,13 +633,17 @@ body {
 
 .log-item {
   display: grid;
-  grid-template-columns: 88px 66px 1fr;
-  align-items: baseline;
+  grid-template-columns: 92px 84px 1fr;
+  align-items: center;
   gap: 8px;
   padding: 6px 10px;
   border-radius: 7px;
   background: var(--bg-subtle);
   font-size: 12.5px;
+}
+
+.log-item .pill {
+  justify-content: center;
 }
 
 .log-time {
