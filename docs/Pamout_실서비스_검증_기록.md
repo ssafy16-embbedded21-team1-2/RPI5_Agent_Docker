@@ -59,3 +59,39 @@
 - 외부 429/500·비정상 종료·잘린 출력·잘못된 JSON은 기존 모의 서버 테스트 범위다. 실제 서비스를 고의로 과부하시키거나 인증 실패를 반복하지 않았다.
 
 기계 판독용 결과는 로컬 `data/pamout-live-verification-20261111.json`에 보관했다. `data/`는 Git 추적에서 제외되므로 공유용 근거는 이 문서에 요약했다. 결과 파일에도 키는 포함하지 않았다.
+
+---
+
+## 5. 2026-12-01\~12-03 특정 모델 장애 관측 및 대체 모델 검증
+
+2026-12-01과 2026-12-03에 동일한 Pamout API 엔드포인트(`https://llm.pamout.com/v1`)와 인증 키로 점검한 결과, `GET /v1/models`는 양일 모두 HTTP `200 OK`로 5개 모델(`glm-5.3`, `glm-5.2`, `gemma4:26b`, `qwen3.8:27b`, `qwen3.6-colibri`)을 반환했으나 일부 모델의 업스트림 추론 백엔드에서 `502 Bad Gateway` 및 `120초` 타임아웃 장애가 관측됐다.
+
+### 5-1. 장애 양상 및 파서 보강 (`669d1a6`)
+
+- **`glm-5.3` 업스트림 장애 지속**: `/v1/models` 카탈로그에는 유지되지만 실제 Chat Completions 호출 시 즉시 `502 Bad Gateway`(`OpenAIAPIError`, 약 `0.65초`)가 반환됐다. 같은 키·URL로 타 모델이 정상 동작하므로 클라이언트 인증이나 설정 문제가 아닌 Pamout 측 `glm-5.3` 전용 워커 장애로 확인했다.
+- **`prompt` 모드 마크다운 코드 펜스 보강 (`669d1a6`)**: 대체 모델 점검 중 `glm-5.2`와 `gemma4:26b`가 스키마에 맞는 유효 JSON을 단일 ```` ```json ... ``` ```` 코드 블록으로 감싸 반환해 초기에는 `invalid_model_output`(`field=root,type=json_invalid`)로 거절됐다. 커밋 `669d1a6`에서 `src/rpi5_agent/llm.py`에 `_extract_json_payload()`를 추가해 **전체 응답이 단일 최상위 코드 펜스일 때만** 내부 JSON을 추출하도록 보강했으며(앞뒤 자유 문구 혼입·스키마 위반·의미 가드레일은 기존과 동일하게 차단), `tests/test_model_integration.py`에 7개 회귀 테스트를 추가했다.
+- **장애 시 에이전트 동작**: 외부 모델이 `502` 또는 `OpenAITimeoutError`를 반환하더라도 결정적 판정(`findings`)과 관측 요약은 유지되며, 로컬 Qwen으로 순환 폴백하지 않고 `llm_status="unavailable"`로 안전하게 내려준다.
+
+### 5-2. 모델별 실호출 비교 (`bms_timeout`, `llm_target=external`, `prompt` 모드)
+
+| 모델 | 2026-12-01 관측 (PC / RPi 5) | 2026-12-03 관측 (PC / RPi 5) | 비고 |
+| --- | --- | --- | --- |
+| `glm-5.3` | `unavailable` (`502 Bad Gateway`) | `unavailable` (`OpenAIAPIError`, `0.65초`) | Pamout `glm-5.3` 업스트림 장애 지속 |
+| `glm-5.2` | 보강 후 PC `generated` (`60.9초`, 481 / 3,712토큰)<br>RPi 5 Docker `generated` (`37.0초`, 481 / 2,820토큰) | `unavailable` (`OpenAITimeoutError`, `120.3초`) | 12-01 정상 후 12-03 기본 `120초` 제한 초과(불안정) |
+| `qwen3.8:27b` | `unavailable` (`OpenAITimeoutError`, `120.2초`) | `unavailable` (`OpenAITimeoutError`, `120.3초`)<br>단문 프로브(`max_tokens=32`)도 `32.5초` `ReadTimeout` | Dense 27.8B + 기본 Thinking으로 비스트리밍 완료 지연 지속 |
+| `gemma4:26b` | 보강 후 PC `generated` (`15.0초`, 461 / 795토큰) | PC `generated` (`20.7초`, 461 / 1,135토큰)<br>**RPi 5 Docker `generated` (`26.4초`, 461 / 1,487토큰)** | 양일 모두 안정·최단 응답(권장 1순위) |
+| `qwen3.6-colibri` | PC `generated` (`35.0초`, 425 / 66토큰) | PC `generated` (`30.2초`, 425 / 49토큰) | 출력 토큰 최소, 예비 대안(권장 2순위) |
+
+2026-12-03 RPi 5 Docker(`EXTERNAL_LLM_MODEL=gemma4:26b`) 실제 응답 예시:
+
+```json
+{
+  "hypothesis": "BMS 데이터 지연은 통신 주기나 전원 및 배선 문제일 수 있습니다.",
+  "next_check": "통신 주기, 물리 배선·종단저항, 전원, 어댑터, 빌드 일치 여부를 점검하세요."
+}
+```
+
+### 5-3. 운영 시 유의사항
+
+- `/v1/models` 목록 응답(`200 OK`)은 개별 모델 백엔드의 실시간 가용성을 보장하지 않으므로, 외부 모델 변경 후에는 반드시 `POST /diagnose` (`llm_target="external"`)로 `llm_status="generated"` 통과를 확인한다.
+- 2026-12-03 기준 RPi 5 운영 `.env`는 `EXTERNAL_LLM_MODEL=gemma4:26b`로 전환해 정상 동작을 검증했으며, `gemma4:26b` 장애 시 `qwen3.6-colibri`를 예비 모델로 사용할 수 있다.
