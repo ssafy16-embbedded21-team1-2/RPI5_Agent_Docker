@@ -69,4 +69,11 @@ EVIDENCE_PROVIDER=http_collector LIVE_SPECIFICATION=aide_ecu AIDE_CAN_ID_SCHEME=
 # 3) 8종 자동 E2E 검증 또는 대시보드용 연속 스트리밍
 python3 scripts/vcan_phase2_sim.py verify --interface vcan0
 python3 scripts/vcan_phase2_sim.py stream --interface vcan0 --scenario fan_no_rotation
+
+# 4) 테스트 종료 후 원상 복구 (stream 및 :8091 수집기 터미널 Ctrl+C 종료 후 실행)
+sudo ip link delete vcan0 2>/dev/null || true
+docker compose up -d --force-recreate          # .env 기본값(fixture)으로 복원
+curl -sS http://127.0.0.1:8000/health && ip -brief link show can0
 ```
+
+* 실물 CAN HAT(`can0`) 및 `systemd` 상시 수집기(`rpi5-hw-collector.service` `:8090`)는 테스트 중에도 건드리지 않으므로, 위 복구 후 별도 서비스 재기동 없이 기존 상태로 돌아갑니다.
