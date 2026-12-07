@@ -95,3 +95,30 @@
 
 - `/v1/models` 목록 응답(`200 OK`)은 개별 모델 백엔드의 실시간 가용성을 보장하지 않으므로, 외부 모델 변경 후에는 반드시 `POST /diagnose` (`llm_target="external"`)로 `llm_status="generated"` 통과를 확인한다.
 - 2026-12-03 기준 RPi 5 운영 `.env`는 `EXTERNAL_LLM_MODEL=gemma4:26b`로 전환해 정상 동작을 검증했으며, `gemma4:26b` 장애 시 `qwen3.6-colibri`를 예비 모델로 사용할 수 있다.
+
+---
+
+## 6. 2026-12-07 외부 LLM 모델 재검증 및 비교
+
+검증일: 2026-12-07, 약 14:02\~14:05 KST (`https://llm.pamout.com/v1`, `bms_timeout` fixture, `use_llm=true`, `llm_target="external"`, `prompt` 모드, `timeout=120.0초`, Windows PC `TestClient` 인메모리 설정 복사본 사용 — `.env` 무수정·원본 비공개).
+
+- `GET /v1/models`는 기존과 동일하게 5개 모델(`glm-5.3`, `glm-5.2`, `gemma4:26b`, `qwen3.8:27b`, `qwen3.6-colibri`)을 반환했다.
+
+| 모델 | `llm_status` (`finish_reason`) | 경과시간 | 입력 / 출력 토큰 | 추이 및 비고 |
+| --- | --- | --- | --- | --- |
+| `gemma4:26b` | **`generated`** (`stop`) | **17.17초** | 461 / 926 | **1순위 권장**: 12-01·12-03·12-07 연속 안정 및 최단 응답 |
+| `glm-5.2` | **`generated`** (`stop`) | 22.44초 | 481 / 2,037 | 12-03 타임아웃 이후 복구됐으나 출력 토큰 소모가 큼(변동성 유의) |
+| `qwen3.6-colibri` | **`generated`** (`stop`) | 29.72초 | **425 / 49** | **2순위 예비**: \~30초대 일관 응답 및 출력 토큰 최소 |
+| `glm-5.3` | `unavailable` (`OpenAIAPIError`) | 0.94초 | - | 업스트림 장애 지속 |
+| `qwen3.8:27b` | `unavailable` (`OpenAITimeoutError`) | 120.03초 | - | `120초` 제한 초과 지속 |
+
+2026-12-07 `gemma4:26b` 실제 응답 예시:
+
+```json
+{
+  "hypothesis": "BMS 데이터 갱신 지연은 통신 주기나 배선 문제일 수 있습니다.",
+  "next_check": "통신 주기와 물리적 배선 및 종단저항 상태를 점검하세요."
+}
+```
+
+- **결론**: `glm-5.3`·`qwen3.8:27b`는 여전히 사용할 수 없으며, `gemma4:26b`가 지연·토큰·연속 가용성 모두에서 1순위 기본 모델로 적합하다(`qwen3.6-colibri`는 예비 대안, `glm-5.2`는 보조 대안).
