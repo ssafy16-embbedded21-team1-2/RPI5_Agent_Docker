@@ -5,7 +5,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from rpi5_agent.models import DiagnosticProfile
 from rpi5_agent.specification import (
+    ACTIVE_DIAG_SPECIFICATION,
     AIDE_CAN_ID_SCHEMES,
+    ActiveDiagProtocol,
+    ActiveDiagSpecification,
     AideCanIdScheme,
     LiveAideEcuSpecification,
     LiveHwTestSpecification,
@@ -27,6 +30,15 @@ class Settings(BaseSettings):
     aide_status_timeout_ms: float | None = Field(default=None, gt=0, le=60000)
     aide_b_fault_encoding: Literal["code", "bitmask"] = "code"
     aide_include_uart: bool = False
+    active_diag_enabled: bool = False
+    active_diag_protocol: ActiveDiagProtocol = "single_frame_v1"
+    active_diag_board_a_tx_can_id: str | None = None
+    active_diag_board_a_rx_can_id: str | None = None
+    active_diag_board_b_tx_can_id: str | None = None
+    active_diag_board_b_rx_can_id: str | None = None
+    active_diag_padding_byte: Literal[0, 0xCC] = 0x00
+    active_diag_endianness: Literal["little", "big"] = "little"
+    active_diag_timeout_ms: float = Field(default=300.0, gt=0, le=10000)
     collector_base_url: str = "http://127.0.0.1:8090"
     collector_timeout_seconds: float = Field(default=3.0, gt=0, le=30)
     collector_can_interface: str = Field(default="can0", pattern=r"^[a-zA-Z0-9_.-]{1,16}$")
@@ -56,6 +68,10 @@ class Settings(BaseSettings):
         "aide_b_fan_status_can_id",
         "aide_a_cmd_timeout_ms",
         "aide_status_timeout_ms",
+        "active_diag_board_a_tx_can_id",
+        "active_diag_board_a_rx_can_id",
+        "active_diag_board_b_tx_can_id",
+        "active_diag_board_b_rx_can_id",
         mode="before",
     )
     @classmethod
@@ -64,10 +80,24 @@ class Settings(BaseSettings):
             return None
         return value
 
+    @field_validator("active_diag_padding_byte", mode="before")
+    @classmethod
+    def parse_active_diag_padding(cls, value: object) -> object:
+        if isinstance(value, str):
+            text = value.strip()
+            if not text:
+                return 0x00
+            return int(text, 0)
+        return value
+
     @field_validator(
         "aide_a_fan_cmd_can_id",
         "aide_a_thermal_status_can_id",
         "aide_b_fan_status_can_id",
+        "active_diag_board_a_tx_can_id",
+        "active_diag_board_a_rx_can_id",
+        "active_diag_board_b_tx_can_id",
+        "active_diag_board_b_rx_can_id",
     )
     @classmethod
     def validate_aide_can_id(cls, value: str | None) -> str | None:
@@ -165,3 +195,33 @@ def build_live_specification(
         can_interface=settings.collector_can_interface,
         uart_target=settings.collector_uart_target,
     )
+
+
+def build_active_diag_specification(settings: Settings) -> ActiveDiagSpecification:
+    """Build the opt-in active CAN diagnostics specification from runtime settings."""
+    if not settings.active_diag_enabled:
+        return ACTIVE_DIAG_SPECIFICATION
+    spec = ActiveDiagSpecification(
+        enabled=True,
+        protocol=settings.active_diag_protocol,
+        can_interface=settings.collector_can_interface,
+        board_a_tx_can_id=(
+            settings.active_diag_board_a_tx_can_id or ACTIVE_DIAG_SPECIFICATION.board_a_tx_can_id
+        ),
+        board_a_rx_can_id=(
+            settings.active_diag_board_a_rx_can_id or ACTIVE_DIAG_SPECIFICATION.board_a_rx_can_id
+        ),
+        board_b_tx_can_id=(
+            settings.active_diag_board_b_tx_can_id or ACTIVE_DIAG_SPECIFICATION.board_b_tx_can_id
+        ),
+        board_b_rx_can_id=(
+            settings.active_diag_board_b_rx_can_id or ACTIVE_DIAG_SPECIFICATION.board_b_rx_can_id
+        ),
+        padding_byte=settings.active_diag_padding_byte,
+        data_endianness=settings.active_diag_endianness,
+        timeout_ms=settings.active_diag_timeout_ms,
+    )
+    live_spec = build_live_specification(settings)
+    if isinstance(live_spec, LiveAideEcuSpecification):
+        spec.validate_against_aide_spec(live_spec)
+    return spec

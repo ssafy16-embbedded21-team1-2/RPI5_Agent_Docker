@@ -122,3 +122,88 @@ class LiveAideEcuSpecification(BaseModel):
 
 
 AIDE_ECU_SPECIFICATION = LiveAideEcuSpecification()
+
+
+ActiveDiagProtocol = Literal["single_frame_v1", "uds_isotp"]
+
+
+class ActiveDiagSpecification(BaseModel):
+    """Disabled-by-default Phase 2 active CAN diagnostics specification (TBD sign-off gated)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    id: str = "active-diag-v1"
+    scope: Literal["active_diag"] = "active_diag"
+    enabled: bool = False
+    protocol: ActiveDiagProtocol = "single_frame_v1"
+    can_interface: str = "can0"
+    board_a_tx_can_id: str = "0x680"
+    board_a_rx_can_id: str = "0x600"
+    board_b_tx_can_id: str = "0x681"
+    board_b_rx_can_id: str = "0x640"
+    padding_byte: Literal[0, 0xCC] = 0x00
+    data_endianness: Literal["little", "big"] = "little"
+    timeout_ms: float = Field(default=300, gt=0, le=10000, allow_inf_nan=False)
+    isotp_block_size: int = Field(default=0, ge=0, le=255)
+    isotp_st_min_ms: int = Field(default=10, ge=0, le=127)
+    max_isotp_payload_bytes: int = Field(default=128, ge=8, le=4096)
+    allowed_dids: tuple[int, ...] = (0xF189, 0xF190, 0x0100, 0x0101, 0x0102)
+    allow_fault_injection: bool = False
+
+    @field_validator(
+        "board_a_tx_can_id",
+        "board_a_rx_can_id",
+        "board_b_tx_can_id",
+        "board_b_rx_can_id",
+    )
+    @classmethod
+    def validate_active_can_id(cls, value: str) -> str:
+        return normalize_standard_can_id(value)
+
+    @field_validator("allowed_dids")
+    @classmethod
+    def validate_allowed_dids(cls, value: tuple[int, ...]) -> tuple[int, ...]:
+        for did in value:
+            if not 0 <= did <= 0xFFFF:
+                raise ValueError(f"DID must be a 16-bit unsigned integer: {did!r}")
+        return value
+
+    @model_validator(mode="after")
+    def validate_active_diag_invariants(self) -> "ActiveDiagSpecification":
+        ids = {
+            self.board_a_tx_can_id,
+            self.board_a_rx_can_id,
+            self.board_b_tx_can_id,
+            self.board_b_rx_can_id,
+        }
+        if len(ids) != 4:
+            raise ValueError(
+                "Active diagnostic TX/RX CAN IDs for Board A and Board B must be distinct"
+            )
+        if self.allow_fault_injection:
+            raise ValueError(
+                "Autonomous fault injection (F-10) cannot be enabled in ActiveDiagSpecification"
+            )
+        return self
+
+    def validate_against_aide_spec(self, aide_spec: LiveAideEcuSpecification) -> None:
+        """Ensure active diagnostic CAN IDs do not collide with periodic telemetry CAN IDs."""
+        periodic_ids = {
+            aide_spec.a_fan_cmd_can_id,
+            aide_spec.a_thermal_status_can_id,
+            aide_spec.b_fan_status_can_id,
+        }
+        active_ids = {
+            self.board_a_tx_can_id,
+            self.board_a_rx_can_id,
+            self.board_b_tx_can_id,
+            self.board_b_rx_can_id,
+        }
+        overlap = sorted(periodic_ids & active_ids)
+        if overlap:
+            raise ValueError(
+                f"Active CAN IDs collide with periodic telemetry CAN IDs: {', '.join(overlap)}"
+            )
+
+
+ACTIVE_DIAG_SPECIFICATION = ActiveDiagSpecification()

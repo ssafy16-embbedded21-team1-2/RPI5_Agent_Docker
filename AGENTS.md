@@ -69,9 +69,11 @@ uv run python scripts/smoke_test.py
 * `src/rpi5_agent/hw_collector.py` & `scripts/run_hw_collector.py`: 호스트 읽기 전용 CAN/UART 수집 엔진 및 HTTP 브리지 (`:8090`).
 * `src/rpi5_agent/tools/collection.py` & `live_provider.py`: 도구 화이트리스트, `product`/`bench` 프로필 검사, `HttpHardwareProvider`.
 * `src/rpi5_agent/assessment.py`: 결정적 판정 (`evaluate`, `evaluate_live_hw_test`, `evaluate_live_aide_ecu`).
+* `src/rpi5_agent/active_diag.py`: Phase 2-B 능동 진단 스켈레톤 (`single_frame_v1` / `uds_isotp` 코덱·ISO-TP·읽기 전용 정책·판정, `ACTIVE_DIAG_ENABLED=false` 기본 비활성).
 * `src/rpi5_agent/evidence_summary.py`: LLM 전달용 스칼라 화이트리스트(`DATA_FIELDS`) 및 6,000B 페이로드 가드.
 * `deploy/systemd/`: RPi 5 `can0`·`rpi5-hw-collector`·`llama-server` 상시 기동 스크립트.
 * [docs/실측_CAN_UART_연동_설계.md](docs/실측_CAN_UART_연동_설계.md): 실측 파이프라인 및 Phase 2 본 규약 연동 상세 설계서.
+* [docs/능동_진단_설계_및_협의안.md](docs/능동_진단_설계_및_협의안.md): Phase 2-B 능동 CAN 진단(`DIAG_REQ` / `UDS + ISO-TP`) 설계, 안전 경계 및 팀 협의안.
 * [docs/RPi5_Phase2_vcan0_통합_검증_기록.md](docs/RPi5_Phase2_vcan0_통합_검증_기록.md): `scripts/vcan_phase2_sim.py` 기반 Phase 2(`aide-ecu-v1`) 8종 `vcan0` E2E 및 LLM 검증 기록.
 * [docs/웹_대시보드_사용_가이드.md](docs/웹_대시보드_사용_가이드.md): 내장 오프라인 웹 대시보드 접속·모드별 화면·이벤트 로그·트러블슈팅 안내.
 * `.agents/rules/` · `.agents/skills/`: 세부 안전 규칙 및 작업별 런북(모든 에이전트/사람 공용).

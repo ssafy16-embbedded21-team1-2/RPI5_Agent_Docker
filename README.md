@@ -28,6 +28,7 @@ RPi 5와 실제 Qwen 연결 결과는 [RPi 5 검증 기록](docs/RPi5_검증_기
 PC에서 실제 외부 API를 호출한 결과는 [Pamout 실서비스 검증 기록](docs/Pamout_실서비스_검증_기록.md)에 있습니다.
 내장 오프라인 웹 대시보드의 화면 구성·모드별 조작·트러블슈팅은 [웹 대시보드 사용 가이드](docs/웹_대시보드_사용_가이드.md)를 참고하세요.
 Phase 2(`aide-ecu-v1`) `vcan0` 8종 시나리오 E2E 및 LLM 품질 검증 결과는 [Phase 2 vcan0 통합 검증 기록](docs/RPi5_Phase2_vcan0_통합_검증_기록.md)에 정리되어 있습니다.
+Phase 2-B 능동 진단(`DIAG_REQ` / `UDS + ISO-TP`) 설계, 안전 가드레일 및 스켈레톤 구조는 [능동 진단 설계 및 협의안](docs/능동_진단_설계_및_협의안.md)을 참고하세요.
 
 ## 1. 실행 구성
 
@@ -363,6 +364,7 @@ src/rpi5_agent/
 ├── specification.py    가상(fixture-bench-v1) · Phase 1(hw-test-f103-v1) · Phase 2(aide-ecu-v1) 명세
 ├── workflow.py         LangGraph 수집·판정·설명 연결
 ├── assessment.py       순서·누락과 독립된 증거 검증·판정(가상/Phase 1/Phase 2 교차 판정)
+├── active_diag.py      Phase 2-B 능동 진단 스켈레톤(single_frame_v1 / uds_isotp · 읽기 전용 가드, 기본 비활성)
 ├── evidence_summary.py 모델 입력 필드·크기 제한
 ├── hw_collector.py     CAN(0x100/0x300/0x340)/UART 파서 · 구간 차분 · HTTP 브리지
 ├── llm.py              요청별 모델 선택·LangChain 호출·공통 출력 검증

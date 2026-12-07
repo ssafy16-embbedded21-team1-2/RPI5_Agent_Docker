@@ -260,6 +260,8 @@ Phase 1(`LIVE_SPECIFICATION=hw_test_f103`)과 Phase 2 보드 A·B 수동 주기 
 
 ### 5-2. `PJT-16` · `PJT-19` · `PJT-20` 차기 회의 확정 체크리스트 (2026-11-30 갱신)
 
+> **참고**: Phase 2-B 능동 진단 아키텍처·두 후보 프로토콜 코덱(`single_frame_v1` / `uds_isotp`)·안전 가드레일 스켈레톤은 [능동_진단_설계_및_협의안.md](능동_진단_설계_및_협의안.md)와 [active_diag.py](../src/rpi5_agent/active_diag.py)에 비활성 기본값(`ACTIVE_DIAG_ENABLED=false`)으로 선구현되어 있습니다.
+
 `PJT-20` 보드 A 정의서 개정(`× 256` 계산식 통일 → `0x100`/`0x300`/`0x340`, 진동 RMS 미사용 전환)을 `aide-ecu-v1` 기본값에 반영 완료했습니다. 아래 항목만 팀 합의 후 능동 진단 계층에 추가 반영합니다.
 
 1. **보드 B 주기 메시지 고장 형식·타임아웃 통일**: 보드 A(`fault_flags` 비트 플래그)와 보드 B(`fault_code` 단일 코드) 간 형식 통일, `A_FAN_CMD` 수신 타임아웃(`300 ms` vs `500 ms`), `duty > 100` 처리, `CMD_TIMEOUT` 시 비상 구동 여부 및 무회전/RPM 오차 임계치 확정 (`AIDE_B_FAULT_ENCODING`·`AIDE_CAN_ID_SCHEME`으로 양쪽 대응).
