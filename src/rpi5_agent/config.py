@@ -1,8 +1,9 @@
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, SecretStr, ValidationInfo, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from rpi5_agent.hw_collector import GPIO_PROBE_SLOTS
 from rpi5_agent.models import DiagnosticProfile
 from rpi5_agent.specification import (
     ACTIVE_DIAG_SPECIFICATION,
@@ -43,6 +44,8 @@ class Settings(BaseSettings):
     collector_timeout_seconds: float = Field(default=3.0, gt=0, le=30)
     collector_can_interface: str = Field(default="can0", pattern=r"^[a-zA-Z0-9_.-]{1,16}$")
     collector_uart_target: str = Field(default="hw_test_f103", pattern=r"^[a-zA-Z0-9_.-]{1,64}$")
+    bench_gpio_slots: Annotated[tuple[str, ...], NoDecode] = ()
+    bench_gpio_window_ms: int = Field(default=1000, ge=100, le=2000)
 
     llm_enabled: bool = False
     llm_base_url: str = "http://127.0.0.1:8080/v1"
@@ -61,6 +64,28 @@ class Settings(BaseSettings):
     external_llm_response_format: Literal["prompt", "json_object", "json_schema"] = "prompt"
     external_llm_fallback_on_local_failure: bool = True
     auto_prefer_external_for_warnings: bool = True
+
+    @field_validator("bench_gpio_slots", mode="before")
+    @classmethod
+    def parse_bench_gpio_slots(cls, value: object) -> tuple[str, ...]:
+        if value is None:
+            return ()
+        if isinstance(value, str):
+            raw_items = value.split(",")
+        elif isinstance(value, list | tuple | set):
+            raw_items = [str(item) for item in value]
+        else:
+            raise ValueError("bench_gpio_slots must be a comma-separated string or sequence")
+        deduped: list[str] = []
+        for raw in raw_items:
+            slot = raw.strip()
+            if not slot:
+                continue
+            if slot not in GPIO_PROBE_SLOTS:
+                raise ValueError(f"Unknown bench GPIO slot: {slot}")
+            if slot not in deduped:
+                deduped.append(slot)
+        return tuple(deduped)
 
     @field_validator(
         "aide_a_fan_cmd_can_id",

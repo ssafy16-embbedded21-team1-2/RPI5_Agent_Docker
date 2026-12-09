@@ -7,10 +7,11 @@ import os
 import re
 import subprocess
 import threading
+import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -30,6 +31,39 @@ BOARD_B_A_FAN_CMD_CAN_ID = 0x100
 BOARD_B_A_THERMAL_STATUS_CAN_ID = 0x300
 BOARD_B_FAN_STATUS_CAN_ID = 0x340
 TEMP_AMBIENT_INVALID_RAW = 0x7FFF
+
+GPIO_PROBE_SLOTS: dict[str, dict[str, Any]] = {
+    "hall_pulse": {
+        "bcm_pin": 5,
+        "physical_pin": 29,
+        "gnd_pin": 30,
+        "requires_divider": False,
+    },
+    "board_a_heartbeat": {
+        "bcm_pin": 6,
+        "physical_pin": 31,
+        "gnd_pin": 30,
+        "requires_divider": False,
+    },
+    "i2c_sda": {
+        "bcm_pin": 12,
+        "physical_pin": 32,
+        "gnd_pin": 34,
+        "requires_divider": False,
+    },
+    "i2c_scl": {
+        "bcm_pin": 13,
+        "physical_pin": 33,
+        "gnd_pin": 34,
+        "requires_divider": False,
+    },
+    "pwm_activity": {
+        "bcm_pin": 26,
+        "physical_pin": 37,
+        "gnd_pin": 39,
+        "requires_divider": True,
+    },
+}
 
 UART_LINE_PATTERN = re.compile(
     r"^t=(\d+) ms TEC=(\d+) REC=(\d+) LEC=(\d+) EWG=(\d+) EPV=(\d+) BOFF=(\d+) "
@@ -626,6 +660,86 @@ def read_ip_link_can_state(interface: str = "can0") -> dict[str, Any]:
     return parse_ip_link_can_json(proc.stdout, interface=interface)
 
 
+def read_gpio_probe_slots(
+    slots: tuple[str, ...],
+    window_ms: int = 1000,
+    *,
+    chip_path: str = "/dev/gpiochip0",
+) -> dict[str, Any]:
+    """Sample selected bench GPIO slots strictly as bias-disabled Hi-Z inputs via libgpiod."""
+    for slot in slots:
+        if slot not in GPIO_PROBE_SLOTS:
+            raise ValueError(f"Unknown GPIO probe slot: {slot}")
+    clamped_window = max(100, min(window_ms, 2000))
+    if not slots:
+        return {"status": "ok", "backend": "gpiod", "window_ms": clamped_window, "slots": {}}
+
+    try:
+        import gpiod
+    except ImportError:
+        return {
+            "status": "unavailable",
+            "backend": "gpiod",
+            "window_ms": clamped_window,
+            "slots": {},
+            "error": "gpiod_unavailable",
+        }
+
+    try:
+        settings = gpiod.LineSettings(
+            direction=gpiod.line.Direction.INPUT,
+            bias=gpiod.line.Bias.DISABLED,
+            edge_detection=gpiod.line.Edge.BOTH,
+        )
+        pin_by_slot = {slot: int(GPIO_PROBE_SLOTS[slot]["bcm_pin"]) for slot in slots}
+        config = {pin: settings for pin in pin_by_slot.values()}
+        edge_counts = {pin: 0 for pin in pin_by_slot.values()}
+
+        with gpiod.request_lines(chip_path, consumer="rpi5-hw-collector", config=config) as request:
+            deadline = time.monotonic() + (clamped_window / 1000.0)
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                if request.wait_edge_events(timeout=timedelta(seconds=remaining)):
+                    for event in request.read_edge_events():
+                        offset = getattr(event, "line_offset", None)
+                        if offset in edge_counts:
+                            edge_counts[offset] += 1
+
+            slot_results: dict[str, dict[str, Any]] = {}
+            for slot in slots:
+                meta = GPIO_PROBE_SLOTS[slot]
+                pin = pin_by_slot[slot]
+                val = request.get_value(pin)
+                level = 1 if val == gpiod.line.Value.ACTIVE else 0
+                edges = edge_counts[pin]
+                freq_hz = round(edges / (2.0 * (clamped_window / 1000.0)), 2)
+                slot_results[slot] = {
+                    "bcm_pin": pin,
+                    "physical_pin": meta["physical_pin"],
+                    "level": level,
+                    "edge_count": edges,
+                    "freq_hz": freq_hz,
+                    "stuck_low": edges == 0 and level == 0,
+                    "stuck_high": edges == 0 and level == 1,
+                }
+        return {
+            "status": "ok",
+            "backend": "gpiod",
+            "window_ms": clamped_window,
+            "slots": slot_results,
+        }
+    except (AttributeError, OSError):
+        return {
+            "status": "unavailable",
+            "backend": "gpiod",
+            "window_ms": clamped_window,
+            "slots": {},
+            "error": "gpiod_unavailable",
+        }
+
+
 def create_collector_http_server(
     host: str,
     port: int,
@@ -637,12 +751,14 @@ def create_collector_http_server(
     uart_device_path: str = DEFAULT_UART_DEVICE_BY_ID,
     adapter_reader: Callable[[str], dict[str, Any]] | None = None,
     port_probe: Callable[[], bool] | None = None,
+    gpio_reader: Callable[[tuple[str, ...], int], dict[str, Any]] | None = None,
 ) -> ThreadingHTTPServer:
     """Create the strictly read-only host HTTP snapshot server."""
     read_adapter = adapter_reader if adapter_reader is not None else read_ip_link_can_state
     check_port = (
         port_probe if port_probe is not None else (lambda: os.path.exists(uart_device_path))
     )
+    read_gpio = gpio_reader if gpio_reader is not None else read_gpio_probe_slots
 
     class CollectorHandler(BaseHTTPRequestHandler):
         def _send_json(self, status: int, body: dict[str, Any]) -> None:
@@ -732,6 +848,52 @@ def create_collector_http_server(
                         port_available=check_port(),
                     ),
                 )
+                return
+
+            if parsed.path == "/snapshot/gpio":
+                try:
+                    raw_win = int(query.get("window_ms", ["1000"])[0])
+                    window_ms = max(100, min(raw_win, 2000))
+                except ValueError:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_window_ms"})
+                    return
+                raw_slots = ",".join(query.get("slots", []))
+                parsed_slots: list[str] = []
+                for item in raw_slots.split(","):
+                    slot = item.strip()
+                    if not slot:
+                        continue
+                    if slot not in GPIO_PROBE_SLOTS:
+                        self._send_json(
+                            HTTPStatus.BAD_REQUEST,
+                            {"error": "unknown_gpio_slot", "slot": slot},
+                        )
+                        return
+                    if slot not in parsed_slots:
+                        parsed_slots.append(slot)
+                slots_tuple = tuple(parsed_slots)
+                if not slots_tuple:
+                    self._send_json(
+                        HTTPStatus.OK,
+                        {
+                            "status": "ok",
+                            "backend": "gpiod",
+                            "window_ms": window_ms,
+                            "slots": {},
+                        },
+                    )
+                    return
+                try:
+                    gpio_payload = read_gpio(slots_tuple, window_ms)
+                except Exception as exc:
+                    gpio_payload = {
+                        "status": "unavailable",
+                        "backend": "gpiod",
+                        "window_ms": window_ms,
+                        "slots": {},
+                        "error": type(exc).__name__,
+                    }
+                self._send_json(HTTPStatus.OK, gpio_payload)
                 return
 
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "not_found"})

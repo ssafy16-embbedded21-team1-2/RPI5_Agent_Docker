@@ -46,12 +46,16 @@ class HttpHardwareProvider:
         can_interface: str = "can0",
         uart_target: str = "hw_test_f103",
         specification: LiveHwTestSpecification | LiveAideEcuSpecification = HW_TEST_SPECIFICATION,
+        gpio_slots: tuple[str, ...] = (),
+        gpio_window_ms: int = 1000,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.timeout_seconds = timeout_seconds
         self.can_interface = can_interface
         self.uart_target = uart_target
         self.specification = specification
+        self.gpio_slots = tuple(gpio_slots)
+        self.gpio_window_ms = max(100, min(int(gpio_window_ms), 2000))
         self._lock = threading.Lock()
         self._cached_can_snapshot: tuple[str, dict[str, Any] | ToolError] | None = None
 
@@ -73,12 +77,17 @@ class HttpHardwareProvider:
                         target=self.specification.uart_target,
                     )
                 )
+            if self.gpio_slots:
+                calls.append(ToolCall(tool="gpio.read_signals", target="rpi5_gpio"))
             return calls
-        return [
+        calls = [
             ToolCall(tool="can.bus_state", target=self.can_interface),
             ToolCall(tool="can.capture", target=self.can_interface),
             ToolCall(tool="serial.read_can_diagnostics", target=self.uart_target),
         ]
+        if self.gpio_slots:
+            calls.append(ToolCall(tool="gpio.read_signals", target="rpi5_gpio"))
+        return calls
 
     def _fetch_json(self, path: str) -> tuple[str, dict[str, Any] | ToolError]:
         url = f"{self.base_url}{path}"
@@ -194,6 +203,41 @@ class HttpHardwareProvider:
                     error=err,
                 )
             return self._build_uart_result(call, body)
+
+        if call.tool == "gpio.read_signals":
+            if not self.gpio_slots:
+                return ToolResult(
+                    tool=call.tool,
+                    target=call.target,
+                    status="unavailable",
+                    source="manual_measurement",
+                    origin_ecu="rpi5_gpio",
+                    transport="direct",
+                    schema_version=schema_version,
+                    validity="unknown",
+                    freshness="unknown",
+                    error=ToolError(code="gpio_slots_unselected", reason="profile_disabled"),
+                )
+            slots_param = quote(",".join(self.gpio_slots))
+            path = f"/snapshot/gpio?slots={slots_param}&window_ms={self.gpio_window_ms}"
+            status, body = self._fetch_json(path)
+            if status != "ok" or not isinstance(body, dict):
+                err = (
+                    body if isinstance(body, ToolError) else ToolError(code="collector_unreachable")
+                )
+                return ToolResult(
+                    tool=call.tool,
+                    target=call.target,
+                    status=status,  # type: ignore[arg-type]
+                    source="manual_measurement",
+                    origin_ecu="rpi5_gpio",
+                    transport="direct",
+                    schema_version=schema_version,
+                    validity="unknown",
+                    freshness="unknown",
+                    error=err,
+                )
+            return self._build_gpio_result(call, body, schema_version)
 
         return ToolResult(
             tool=call.tool,
@@ -455,4 +499,62 @@ class HttpHardwareProvider:
                 "errcb_delta": delta_dict.get("errcb_delta"),
                 "rx_delta": delta_dict.get("rx_delta"),
             },
+        )
+
+    def _build_gpio_result(
+        self,
+        call: ToolCall,
+        body: dict[str, Any],
+        schema_version: str | None,
+    ) -> ToolResult:
+        raw_slots = body.get("slots")
+        if body.get("status") != "ok" or not isinstance(raw_slots, dict):
+            return ToolResult(
+                tool=call.tool,
+                target=call.target,
+                status="unavailable",
+                source="manual_measurement",
+                origin_ecu="rpi5_gpio",
+                transport="direct",
+                schema_version=schema_version,
+                validity="unknown",
+                freshness="unknown",
+                error=ToolError(code="gpio_probe_unavailable", reason="probe_missing"),
+            )
+        window_ms = body.get("window_ms", self.gpio_window_ms)
+        data: dict[str, Any] = {
+            "window_ms": int(window_ms)
+            if isinstance(window_ms, int | float)
+            else self.gpio_window_ms
+        }
+        for slot in self.gpio_slots:
+            entry = raw_slots.get(slot)
+            if not isinstance(entry, dict):
+                continue
+            level = entry.get("level")
+            edges = entry.get("edge_count")
+            freq_hz = entry.get("freq_hz")
+            stuck_low = entry.get("stuck_low")
+            stuck_high = entry.get("stuck_high")
+            if isinstance(level, int) and not isinstance(level, bool):
+                data[f"{slot}_level"] = level
+            if isinstance(edges, int) and not isinstance(edges, bool):
+                data[f"{slot}_edges"] = edges
+            if isinstance(freq_hz, int | float) and not isinstance(freq_hz, bool):
+                data[f"{slot}_freq_hz"] = float(freq_hz)
+            if isinstance(stuck_low, bool):
+                data[f"{slot}_stuck_low"] = stuck_low
+            if isinstance(stuck_high, bool):
+                data[f"{slot}_stuck_high"] = stuck_high
+        return ToolResult(
+            tool=call.tool,
+            target=call.target,
+            status="ok",
+            source="manual_measurement",
+            origin_ecu="rpi5_gpio",
+            transport="direct",
+            schema_version=schema_version,
+            validity="valid",
+            freshness="fresh",
+            data=data,
         )

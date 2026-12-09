@@ -40,6 +40,8 @@ def create_app(
                 can_interface=config.collector_can_interface,
                 uart_target=config.collector_uart_target,
                 specification=build_live_specification(config),
+                gpio_slots=config.bench_gpio_slots,
+                gpio_window_ms=config.bench_gpio_window_ms,
             )
         model = summarizer
         if config.llm_enabled and model is None:

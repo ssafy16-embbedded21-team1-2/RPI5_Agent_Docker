@@ -18,7 +18,7 @@ PRODUCT_READ_TOOLS = frozenset(
         "analyze.symbols",
     }
 )
-BENCH_READ_TOOLS = frozenset({"swd.read_fault", "swd.read_sfr"})
+BENCH_READ_TOOLS = frozenset({"swd.read_fault", "swd.read_sfr", "gpio.read_signals"})
 MAX_TOOL_CALLS = 16
 
 

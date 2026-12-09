@@ -93,6 +93,16 @@ class LiveUartData(DecodedData):
     errcb_delta: int | None = None
 
 
+class LiveGpioSignalsData(DecodedData):
+    window_ms: int = Field(ge=100, le=2000)
+    hall_pulse_edges: int | None = Field(default=None, ge=0)
+    hall_pulse_freq_hz: float | int | None = Field(default=None, ge=0)
+    board_a_heartbeat_edges: int | None = Field(default=None, ge=0)
+    i2c_sda_stuck_low: bool | None = None
+    i2c_scl_stuck_low: bool | None = None
+    pwm_activity_edges: int | None = Field(default=None, ge=0)
+
+
 def finding(code: str, message: str, severity: str = "warning") -> Finding:
     return Finding(code=code, severity=severity, message=message)
 
@@ -676,6 +686,81 @@ def _assess_board_b_semantics(
         )
 
 
+def _assess_bench_gpio(
+    gpio: ToolResult | None,
+    emitted: set[str],
+    findings: list[Finding],
+) -> None:
+    if gpio is None or _is_collector_unreachable(gpio):
+        return
+    if isinstance(gpio.error, ToolError) and gpio.error.reason == "profile_disabled":
+        return
+    if gpio.status != "ok":
+        findings.append(
+            finding(
+                "GPIO_PROBE_UNAVAILABLE",
+                "벤치 GPIO 프로브 데이터를 수집하지 못해 CAN 증거만으로 판정했습니다.",
+                "info",
+            )
+        )
+        return
+    gpio_data = decode(gpio, LiveGpioSignalsData)
+    if gpio_data is None:
+        return
+
+    if "FAN_FAULT_NO_ROTATION" in emitted and gpio_data.hall_pulse_edges is not None:
+        if gpio_data.hall_pulse_edges > 0:
+            findings.append(
+                finding(
+                    "GPIO_HALL_PULSE_PRESENT_BOARD_B_MISMATCH",
+                    "보드 B가 NO_ROTATION(0 RPM)을 보고했으나 RPi GPIO(hall_pulse)에서 "
+                    "펄스가 관측되어 보드 B PB6/펌웨어 이상이 의심됩니다.",
+                    "error",
+                )
+            )
+        else:
+            findings.append(
+                finding(
+                    "GPIO_HALL_PULSE_ABSENT_CONFIRMED",
+                    "보드 B NO_ROTATION 보고와 일치하게 RPi GPIO(hall_pulse)에서도 "
+                    "홀 펄스가 0회 관측되어 모터·센서·배선 이상이 확정되었습니다.",
+                    "error",
+                )
+            )
+
+    if "A_THERMAL_STATUS_MISSING" in emitted and gpio_data.board_a_heartbeat_edges is not None:
+        if gpio_data.board_a_heartbeat_edges > 0:
+            findings.append(
+                finding(
+                    "GPIO_BOARD_A_ALIVE_CAN_PATH_FAULT",
+                    "A_THERMAL_STATUS는 미수신이나 보드 A 생존 핀(board_a_heartbeat) 토글이 "
+                    "정상 관측되어 CAN 트랜시버·배선 이상이 의심됩니다.",
+                    "error",
+                )
+            )
+        else:
+            findings.append(
+                finding(
+                    "GPIO_BOARD_A_MCU_STALLED",
+                    "A_THERMAL_STATUS 미수신과 동시에 보드 A 생존 핀(board_a_heartbeat) 토글이 "
+                    "정지해 보드 A MCU 정지 또는 전원 이상이 의심됩니다.",
+                    "error",
+                )
+            )
+
+    if "BOARD_A_FAULT_TEMP_SENSOR" in emitted and (
+        gpio_data.i2c_sda_stuck_low is True or gpio_data.i2c_scl_stuck_low is True
+    ):
+        findings.append(
+            finding(
+                "GPIO_I2C_BUS_STUCK_LOW",
+                "보드 A 온도 센서 고장(TEMP_SENSOR)과 함께 RPi GPIO 관측상 "
+                "I2C(SDA/SCL) 버스가 LOW 상태로 고착되었습니다.",
+                "error",
+            )
+        )
+
+
 def evaluate_live_aide_ecu(
     evidence: list[ToolResult],
     spec: LiveAideEcuSpecification = AIDE_ECU_SPECIFICATION,
@@ -686,6 +771,7 @@ def evaluate_live_aide_ecu(
     cmd_cap = _single_result(grouped, "can.capture", "a_fan_cmd")
     thermal_cap = _single_result(grouped, "can.capture", "a_thermal_status")
     fan_cap = _single_result(grouped, "can.capture", "b_fan_status")
+    gpio = _single_result(grouped, "gpio.read_signals", "rpi5_gpio")
     uart = (
         _single_result(grouped, "serial.read_can_diagnostics", spec.uart_target)
         if spec.uart_target
@@ -700,7 +786,9 @@ def evaluate_live_aide_ecu(
         )
     )
 
-    present = [item for item in (bus, cmd_cap, thermal_cap, fan_cap, uart) if item is not None]
+    present = [
+        item for item in (bus, cmd_cap, thermal_cap, fan_cap, uart, gpio) if item is not None
+    ]
     unreachable_count = sum(1 for item in present if _is_collector_unreachable(item))
     if unreachable_count > 0:
         findings.append(
@@ -800,6 +888,8 @@ def evaluate_live_aide_ecu(
                         "error",
                     )
                 )
+
+    _assess_bench_gpio(gpio, {item.code for item in findings}, findings)
 
     if spec.uart_target is not None or uart is not None:
         _assess_live_uart(uart, spec, False, findings)
