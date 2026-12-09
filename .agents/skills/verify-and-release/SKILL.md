@@ -3,7 +3,7 @@ name: verify-and-release
 description: >-
   Use when finishing code, configuration, or documentation changes in RPI5_Agent_Docker
   to run lint, formatting, pytest, Docker Compose validation, Markdown checks, secret
-  hygiene checks, and Jira commit linking before committing or pushing.
+  hygiene checks, and Jira key/comment updates before or after committing.
 ---
 
 # Verify and Release Runbook (`RPI5_Agent_Docker`)
@@ -26,14 +26,9 @@ description: >-
    * `git diff`에서 `.env`, API 키, 비밀번호, 개인 PC 절대 경로가 포함되지 않았는지 확인합니다.
 
 3. **커밋 및 푸시**
-   * Jira 이슈 키가 있으면 커밋 메시지에 반영합니다(예: `PJT-27: ...`).
+   * Jira 이슈 키가 있으면 커밋 메시지 앞부분에 포함합니다(예: `PJT-36 feat: ...`). GitHub 연동이 해당 키를 인식해 Jira `개발(Development)` 패널에 커밋을 자동 표시합니다.
    * `git push origin main` 후 GitHub Actions CI 통과 여부를 확인합니다.
 
-4. **(Jira 연동 시) 커밋 링크 연결**
-   * Bitbucket 기본값 방지를 위해 반드시 `--application-name GitHub --application-type com.github` 옵션을 명시합니다.
-   ```bash
-   twg jira workitem link commit --id PJT-27 \
-     --target "https://github.com/ssafy16-embbedded21-team1-2/RPI5_Agent_Docker/commit/<SHA>" \
-     --title "RPI5_Agent_Docker@<SHORT_SHA>: <요약>" \
-     --application-name GitHub --application-type com.github
-   ```
+4. **(Jira 연동 시) 중복 커밋 웹 링크 금지 · 필요 시 코멘트/문서 링크만 추가**
+   * 커밋 메시지 `PJT-XX`로 `개발(Development)` 패널에 이미 연동되므로 `twg jira workitem link commit`으로 커밋 웹 링크를 중복 추가하지 않습니다.
+   * 실기기 검증 수치처럼 diff만으로 보이지 않는 결과나 Confluence 설계 문서 링크가 필요할 때만 `twg jira workitem comment create` 또는 `twg jira workitem link page`를 사용합니다.
