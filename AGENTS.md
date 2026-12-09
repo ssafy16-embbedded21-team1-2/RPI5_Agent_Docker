@@ -76,6 +76,7 @@ uv run python scripts/smoke_test.py
 * [docs/능동_진단_설계_및_협의안.md](docs/능동_진단_설계_및_협의안.md): Phase 2-B 능동 CAN 진단(`DIAG_REQ` / `UDS + ISO-TP`) 설계, 안전 경계 및 팀 협의안.
 * [docs/RPi5_Phase2_vcan0_통합_검증_기록.md](docs/RPi5_Phase2_vcan0_통합_검증_기록.md): `scripts/vcan_phase2_sim.py` 기반 Phase 2(`aide-ecu-v1`) 8종 `vcan0` E2E 및 LLM 검증 기록.
 * [docs/웹_대시보드_사용_가이드.md](docs/웹_대시보드_사용_가이드.md): 내장 오프라인 웹 대시보드 접속·모드별 화면·이벤트 로그·트러블슈팅 안내.
+* [docs/벤치_GPIO_프로브_설계.md](docs/벤치_GPIO_프로브_설계.md): `bench` 프로필 전용 RPi 5 유휴 GPIO(`GPIO5`/`6`/`12`/`13`) 입력 프로브·교차 판정 설계.
 * `.agents/rules/` · `.agents/skills/`: 세부 안전 규칙 및 작업별 런북(모든 에이전트/사람 공용).
 * **RPi 5 비대화형 SSH 인증**: Windows 환경에서 RPi 5 접속·배포 시 `pi` 비밀번호가 필요하면 형제 저장소의 `../ssafy_embedded_pjt_setup/utils/askpass_rpi.bat`을 `SSH_ASKPASS`(`SSH_ASKPASS_REQUIRE=force`, `DISPLAY=1`)로 사용합니다. 세부 절차는 `.agents/skills/rpi5-ops-and-deploy/SKILL.md`를 따릅니다.
 
