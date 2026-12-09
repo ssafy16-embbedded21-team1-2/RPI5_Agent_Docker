@@ -122,3 +122,29 @@
 ```
 
 - **결론**: `glm-5.3`·`qwen3.8:27b`는 여전히 사용할 수 없으며, `gemma4:26b`가 지연·토큰·연속 가용성 모두에서 1순위 기본 모델로 적합하다(`qwen3.6-colibri`는 예비 대안, `glm-5.2`는 보조 대안).
+
+---
+
+## 7. 2026-12-09 신규 모델(`amazon-ergo`) 검증 및 RPi 5 운영 전환
+
+검증일: 2026-12-09, 약 09:59\~10:02 KST (`https://llm.pamout.com/v1`, `prompt` 모드, `timeout=120.0초`).
+
+- `GET /v1/models`에 기존 5종 외 신규 모델 **`amazon-ergo`**가 추가되어 총 6개 모델(`glm-5.3`, `glm-5.2`, `gemma4:26b`, `qwen3.8:27b`, `qwen3.6-colibri`, `amazon-ergo`)이 노출됐다.
+- **PC(`TestClient`, 인메모리 설정 복사본)** 및 **RPi 5 Docker(`EXTERNAL_LLM_MODEL=amazon-ergo`)** 실호출 결과 모두 `finish_reason="stop"`, Pydantic·의미 가드레일 검증을 통과했다.
+
+| 실행 환경 | 시나리오 (`llm_target`) | 라우팅 사유 | `llm_status` (`finish_reason`) | 경과시간 | 입력 / 출력 토큰 | 비고 |
+| --- | --- | --- | --- | --- | --- | --- |
+| PC (`TestClient`) | `bms_timeout` (`external`) | `explicit_external` | **`generated`** (`stop`) | **6.38초** | 428 / 563 | 기존 최단(`gemma4:26b` 17.17초) 대비 약 2.7배 빠름 |
+| PC (`TestClient`) | `bus_off` (`auto`) | `error_findings` | **`generated`** (`stop`) | **14.62초** | 410 / 1,674 | `REMOTE_STATE_UNKNOWN` 경계 준수 |
+| **RPi 5 Docker** | `bms_timeout` (`external`) | `explicit_external` | **`generated`** (`stop`) | **8.28초** | 428 / 864 | `.env` 전환(`gemma4:26b` → `amazon-ergo`) 후 재기동 검증 |
+
+2026-12-09 RPi 5 Docker(`EXTERNAL_LLM_MODEL=amazon-ergo`) 실제 응답 예시 (`bms_timeout`):
+
+```json
+{
+  "hypothesis": "BMS 송신 주기 지연 또는 통신 경로 이상 가능성이 있습니다.",
+  "next_check": "BMS 주기·전원·배선·종단저항·어댑터 상태·빌드/심벌 일치를 점검하세요."
+}
+```
+
+- **운영 전환 결과**: RPi 5 운영 `.env`의 `EXTERNAL_LLM_MODEL`을 `gemma4:26b`에서 `amazon-ergo`로 변경하고 `docker compose up -d --force-recreate` 후 `GET /health` (`200`), `GET /` (`200`), `POST /diagnose` (`generated`, `8.28초`) 정상 동작을 확인했다. (`gemma4:26b`와 `qwen3.6-colibri`는 예비 대안으로 유지)
