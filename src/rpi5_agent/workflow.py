@@ -49,8 +49,12 @@ def build_workflow(
     collector = provider if provider is not None else FixtureProvider()
 
     def collect(state: DiagnosticState) -> dict:
+        effective_collector = collector
+        req_gpio_slots = state["request"].gpio_slots
+        if req_gpio_slots is not None and hasattr(collector, "with_gpio_slots"):
+            effective_collector = collector.with_gpio_slots(tuple(req_gpio_slots))
         try:
-            evidence = collect_evidence(collector, state["request"].scenario, profile)
+            evidence = collect_evidence(effective_collector, state["request"].scenario, profile)
         except Exception:
             evidence = [
                 ToolResult(

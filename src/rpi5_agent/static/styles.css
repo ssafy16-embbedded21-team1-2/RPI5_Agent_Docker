@@ -666,3 +666,149 @@ body {
   overflow: auto;
   font-size: 12px;
 }
+
+.gpio-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.gpio-summary::-webkit-details-marker {
+  display: none;
+}
+
+.gpio-summary-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gpio-title-text {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.gpio-body {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.gpio-note-banner,
+.gpio-hint-banner {
+  padding: 9px 12px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.gpio-note-banner {
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+}
+
+.gpio-hint-banner {
+  border: 1px solid var(--warn);
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.gpio-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.gpio-slot-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gpio-slot-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+
+.gpio-slot-row.gpio-slot-recommended {
+  border-color: var(--warn);
+}
+
+.gpio-slot-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+  flex: 1 1 320px;
+}
+
+.gpio-slot-check input[type="checkbox"] {
+  margin-top: 3px;
+}
+
+.gpio-slot-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gpio-slot-name {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.gpio-warn-tag {
+  padding: 1px 7px;
+  font-size: 11px;
+}
+
+.gpio-slot-pins {
+  font-size: 12px;
+  color: var(--primary);
+}
+
+.gpio-slot-desc {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.gpio-pwm-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.gpio-pwm-gate {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--warn);
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}

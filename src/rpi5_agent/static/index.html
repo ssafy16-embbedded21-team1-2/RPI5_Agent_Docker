@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RPi 5 Diagnostic Console</title>
-  <link rel="stylesheet" href="/static/styles.css?v=0.1.1" />
+  <link rel="stylesheet" href="/static/styles.css?v=0.1.2" />
 </head>
 <body>
   <header class="topbar">
@@ -201,6 +201,117 @@
       <div id="generic-evidence-grid" class="evidence-card-grid"></div>
     </section>
 
+    <details id="bench-gpio-panel" class="panel bench-gpio-panel hidden">
+      <summary class="gpio-summary">
+        <div class="gpio-summary-title">
+          <span class="gpio-title-text">벤치 전용 GPIO 프로브 (On-Demand)</span>
+          <span class="panel-sub">Hi-Z 읽기 전용 점검 · 필요한 슬롯만 점퍼 선으로 연결</span>
+        </div>
+        <span id="gpio-panel-badge" class="pill pill-muted">BENCH 전용 · 기본 미배선</span>
+      </summary>
+
+      <div class="gpio-body">
+        <div id="gpio-fixture-note" class="gpio-note-banner hidden" role="status">
+          실측 GPIO 읽기는 <span class="mono">EVIDENCE_PROVIDER=http_collector</span> 환경에서만 활성화됩니다.
+        </div>
+        <div id="gpio-wiring-hint" class="gpio-hint-banner hidden" role="status"></div>
+
+        <div class="gpio-controls">
+          <label class="toggle-chip" for="gpio-preview-toggle">
+            <input id="gpio-preview-toggle" type="checkbox" />
+            <span>라이브 프리뷰 (1초)</span>
+          </label>
+          <button id="gpio-preview-once-btn" type="button" class="btn btn-small">1회 측정</button>
+          <button id="gpio-diagnose-btn" type="button" class="btn btn-small btn-primary">
+            선택 슬롯 포함 재진단
+          </button>
+          <span id="gpio-preview-status" class="mono text-sm">
+            슬롯 선택 후 점퍼 선을 연결해 측정하세요.
+          </span>
+        </div>
+
+        <div id="gpio-slot-list" class="gpio-slot-list">
+          <div class="gpio-slot-row" data-slot-row="hall_pulse">
+            <label class="gpio-slot-check" for="gpio-slot-hall_pulse">
+              <input id="gpio-slot-hall_pulse" type="checkbox" data-gpio-slot="hall_pulse" />
+              <div class="gpio-slot-meta">
+                <span class="gpio-slot-name mono">hall_pulse</span>
+                <span class="gpio-slot-pins mono">GPIO5 · 핀 29 + GND 핀 30</span>
+                <span class="gpio-slot-desc">보드 B 홀 센서 펄스 (미회전 시 실제 펄스 유무 교차 확인)</span>
+              </div>
+            </label>
+            <span id="gpio-readout-hall_pulse" class="pill pill-muted mono">미측정</span>
+          </div>
+
+          <div class="gpio-slot-row" data-slot-row="board_a_heartbeat">
+            <label class="gpio-slot-check" for="gpio-slot-board_a_heartbeat">
+              <input
+                id="gpio-slot-board_a_heartbeat"
+                type="checkbox"
+                data-gpio-slot="board_a_heartbeat"
+              />
+              <div class="gpio-slot-meta">
+                <span class="gpio-slot-name mono">board_a_heartbeat</span>
+                <span class="gpio-slot-pins mono">GPIO6 · 핀 31 + GND 핀 30</span>
+                <span class="gpio-slot-desc">보드 A MCU 생존 펄스 PB0 (CAN 무응답 시 MCU 정지 여부 분리)</span>
+              </div>
+            </label>
+            <span id="gpio-readout-board_a_heartbeat" class="pill pill-muted mono">미측정</span>
+          </div>
+
+          <div class="gpio-slot-row" data-slot-row="i2c_sda">
+            <label class="gpio-slot-check" for="gpio-slot-i2c_sda">
+              <input id="gpio-slot-i2c_sda" type="checkbox" data-gpio-slot="i2c_sda" />
+              <div class="gpio-slot-meta">
+                <span class="gpio-slot-name mono">i2c_sda</span>
+                <span class="gpio-slot-pins mono">GPIO12 · 핀 32 + GND 핀 34</span>
+                <span class="gpio-slot-desc">보드 A BMP280 I2C SDA (온도 센서 고장 시 LOW 고착 점검)</span>
+              </div>
+            </label>
+            <span id="gpio-readout-i2c_sda" class="pill pill-muted mono">미측정</span>
+          </div>
+
+          <div class="gpio-slot-row" data-slot-row="i2c_scl">
+            <label class="gpio-slot-check" for="gpio-slot-i2c_scl">
+              <input id="gpio-slot-i2c_scl" type="checkbox" data-gpio-slot="i2c_scl" />
+              <div class="gpio-slot-meta">
+                <span class="gpio-slot-name mono">i2c_scl</span>
+                <span class="gpio-slot-pins mono">GPIO13 · 핀 33 + GND 핀 34</span>
+                <span class="gpio-slot-desc">보드 A BMP280 I2C SCL (클록 라인 LOW 고착 점검)</span>
+              </div>
+            </label>
+            <span id="gpio-readout-i2c_scl" class="pill pill-muted mono">미측정</span>
+          </div>
+
+          <div class="gpio-slot-row gpio-slot-row-pwm" data-slot-row="pwm_activity">
+            <label class="gpio-slot-check" for="gpio-slot-pwm_activity">
+              <input
+                id="gpio-slot-pwm_activity"
+                type="checkbox"
+                data-gpio-slot="pwm_activity"
+                disabled
+              />
+              <div class="gpio-slot-meta">
+                <span class="gpio-slot-name mono">
+                  pwm_activity
+                  <span class="pill pill-warn gpio-warn-tag">3.3V 분압 필수</span>
+                </span>
+                <span class="gpio-slot-pins mono">GPIO26 · 핀 37 + GND 핀 39</span>
+                <span class="gpio-slot-desc">팬 PWM 구동 신호 (5V 직결 금지 · 분압 회로 연결 후 활성화)</span>
+              </div>
+            </label>
+            <div class="gpio-pwm-right">
+              <label class="gpio-pwm-gate" for="pwm-divider-confirm">
+                <input id="pwm-divider-confirm" type="checkbox" />
+                <span>5V → 3.3V 분압 저항 확인</span>
+              </label>
+              <span id="gpio-readout-pwm_activity" class="pill pill-muted mono">미측정</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </details>
+
     <section class="split-grid" aria-label="판정 및 AI 설명">
       <article class="panel">
         <div class="panel-header">
@@ -269,6 +380,6 @@
     </details>
   </main>
 
-  <script src="/static/app.js?v=0.1.0" defer></script>
+  <script src="/static/app.js?v=0.1.2" defer></script>
 </body>
 </html>

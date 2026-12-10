@@ -407,3 +407,128 @@ def test_live_api_end_to_end_with_bench_gpio_probe() -> None:
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_bench_gpio_preview_and_dynamic_per_request_opt_in() -> None:
+    can_buffer = CanCollectorBuffer(can_id_scheme="pjt20")
+    uart_buffer = UartCollectorBuffer()
+    can_buffer.record_frame(0x100, bytes([100, 0, 0, 0, 0, 0, 0, 1]), dlc=8)
+    can_buffer.record_frame(0x300, bytes([0xA4, 0x01, 100, 0, 0, 0x02, 0x08, 1]), dlc=8)
+    can_buffer.record_frame(0x340, bytes([0x00, 0x00, 100, 3, 0x01, 0, 0, 1]), dlc=8)
+
+    preview_calls: list[tuple[tuple[str, ...], int]] = []
+
+    def fake_gpio_reader(slots: tuple[str, ...], window_ms: int) -> dict[str, Any]:
+        preview_calls.append((slots, window_ms))
+        return {
+            "status": "ok",
+            "backend": "gpiod",
+            "window_ms": window_ms,
+            "slots": {
+                slot: {
+                    "bcm_pin": GPIO_PROBE_SLOTS[slot]["bcm_pin"],
+                    "physical_pin": GPIO_PROBE_SLOTS[slot]["physical_pin"],
+                    "level": 1,
+                    "edge_count": 24,
+                    "freq_hz": 24.0,
+                    "stuck_low": False,
+                    "stuck_high": False,
+                }
+                for slot in slots
+            },
+        }
+
+    server = create_collector_http_server(
+        "127.0.0.1",
+        0,
+        can_buffer=can_buffer,
+        uart_buffer=uart_buffer,
+        adapter_reader=lambda _: {
+            "operstate": "UP",
+            "can_state": "ERROR-ACTIVE",
+            "bitrate_bps": 500000,
+            "rx_packets": 10,
+            "tx_packets": 1,
+            "rx_errors": 0,
+            "tx_errors": 0,
+            "bus_errors": 0,
+            "rx_dropped": 0,
+            "rx_missed": 0,
+        },
+        port_probe=lambda: False,
+        gpio_reader=fake_gpio_reader,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    worker_url = f"http://127.0.0.1:{server.server_port}"
+    thread.start()
+    try:
+        # 1. Fixture mode (even in bench profile) rejects /bench/gpio/preview with 409.
+        bench_fixture = Settings(
+            _env_file=None,
+            diagnostic_profile=DiagnosticProfile.BENCH,
+            evidence_provider="fixture",
+            llm_enabled=False,
+        )
+        with TestClient(create_app(bench_fixture)) as client:
+            assert client.get("/bench/gpio/preview?slots=hall_pulse").status_code == 409
+            assert client.get("/capabilities").json()["bench_gpio_available"] is False
+
+        # 2. Product profile + live collector rejects preview and gpio_slots in /diagnose with 409.
+        product_live = Settings(
+            _env_file=None,
+            diagnostic_profile=DiagnosticProfile.PRODUCT,
+            evidence_provider="http_collector",
+            live_specification="aide_ecu",
+            collector_base_url=worker_url,
+            llm_enabled=False,
+        )
+        with TestClient(create_app(product_live)) as client:
+            assert client.get("/capabilities").json()["bench_gpio_available"] is False
+            assert client.get("/bench/gpio/preview?slots=hall_pulse").status_code == 409
+            blocked_diag = client.post("/diagnose", json={"gpio_slots": ["hall_pulse"]})
+            assert blocked_diag.status_code == 409
+
+        # 3. Bench + live collector with empty default slots supports preview and opt-in.
+        bench_live = Settings(
+            _env_file=None,
+            diagnostic_profile=DiagnosticProfile.BENCH,
+            evidence_provider="http_collector",
+            live_specification="aide_ecu",
+            collector_base_url=worker_url,
+            llm_enabled=False,
+        )
+        with TestClient(create_app(bench_live)) as client:
+            caps = client.get("/capabilities").json()
+            assert caps["bench_gpio_available"] is True
+            assert caps["bench_gpio_slots_default"] == []
+
+            bad_preview = client.get("/bench/gpio/preview?slots=unknown_slot")
+            assert bad_preview.status_code == 400
+
+            good_preview = client.get("/bench/gpio/preview?slots=hall_pulse&window_ms=500")
+            assert good_preview.status_code == 200
+            assert good_preview.json()["slots"]["hall_pulse"]["edge_count"] == 24
+
+            bad_diag = client.post("/diagnose", json={"gpio_slots": ["unknown_slot"]})
+            assert bad_diag.status_code == 422
+
+            opt_in_diag = client.post(
+                "/diagnose",
+                json={"use_llm": False, "gpio_slots": ["hall_pulse"]},
+            )
+            assert opt_in_diag.status_code == 200
+            codes = [item["code"] for item in opt_in_diag.json()["findings"]]
+            assert "GPIO_HALL_PULSE_PRESENT_BOARD_B_MISMATCH" in codes
+
+            # Default /diagnose without gpio_slots stays 0-wiring when BENCH_GPIO_SLOTS is empty.
+            preview_calls.clear()
+            default_diag = client.post("/diagnose", json={"use_llm": False})
+            assert default_diag.status_code == 200
+            assert all(
+                not item["code"].startswith("GPIO_") for item in default_diag.json()["findings"]
+            )
+            assert preview_calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

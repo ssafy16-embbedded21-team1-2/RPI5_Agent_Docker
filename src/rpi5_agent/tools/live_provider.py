@@ -59,6 +59,33 @@ class HttpHardwareProvider:
         self._lock = threading.Lock()
         self._cached_can_snapshot: tuple[str, dict[str, Any] | ToolError] | None = None
 
+    def with_gpio_slots(self, slots: tuple[str, ...]) -> HttpHardwareProvider:
+        """Return a shallow clone configured with per-request bench GPIO slots."""
+        return HttpHardwareProvider(
+            base_url=self.base_url,
+            timeout_seconds=self.timeout_seconds,
+            can_interface=self.can_interface,
+            uart_target=self.uart_target,
+            specification=self.specification,
+            gpio_slots=tuple(slots),
+            gpio_window_ms=self.gpio_window_ms,
+        )
+
+    def preview_gpio(
+        self, slots: tuple[str, ...], window_ms: int = 500
+    ) -> tuple[str, dict[str, Any] | ToolError]:
+        """Fetch a read-only GPIO preview snapshot from the host collector."""
+        clamped = max(100, min(int(window_ms), 2000))
+        if not slots:
+            return "ok", {
+                "status": "ok",
+                "backend": "none",
+                "window_ms": clamped,
+                "slots": {},
+            }
+        slots_param = quote(",".join(slots))
+        return self._fetch_json(f"/snapshot/gpio?slots={slots_param}&window_ms={clamped}")
+
     def plan(self, scenario: Scenario) -> list[ToolCall]:
         del scenario  # Live provider reads real hardware independent of synthetic Scenario.
         with self._lock:

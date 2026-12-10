@@ -60,14 +60,26 @@
     0x03: "0x03 CMD_TIMEOUT",
   };
 
+  const GPIO_SLOT_NAMES = [
+    "hall_pulse",
+    "board_a_heartbeat",
+    "i2c_sda",
+    "i2c_scl",
+    "pwm_activity",
+  ];
+
   const state = {
     mode: "fixture",
     specId: "-",
     profile: "product",
     llmEnabled: false,
+    benchGpioAvailable: false,
+    benchGpioDefaults: [],
     scenarios: [],
     requestInFlight: false,
     pollTimerId: null,
+    gpioPreviewTimerId: null,
+    gpioPreviewInFlight: false,
     trend: [],
     events: [],
     logFilterWarnOnly: false,
@@ -265,6 +277,183 @@
     $("run-scenario-btn").disabled = busy;
     $("verify-all-btn").disabled = busy;
     $("ai-analyze-btn").disabled = busy || !state.llmEnabled;
+    if ($("gpio-diagnose-btn")) {
+      $("gpio-diagnose-btn").disabled = busy || !state.benchGpioAvailable;
+    }
+  }
+
+  function getSelectedGpioSlots() {
+    const selected = [];
+    document.querySelectorAll("[data-gpio-slot]").forEach((cb) => {
+      if (cb.checked && !cb.disabled && cb.dataset.gpioSlot) {
+        selected.push(cb.dataset.gpioSlot);
+      }
+    });
+    return selected;
+  }
+
+  function updateGpioPanelBadge() {
+    const badge = $("gpio-panel-badge");
+    if (!badge) return;
+    const count = getSelectedGpioSlots().length;
+    if (count > 0) {
+      badge.className = "pill pill-ok";
+      badge.textContent = `선택 ${count}개`;
+    } else {
+      badge.className = "pill pill-muted";
+      badge.textContent = "BENCH 전용 · 기본 미배선";
+    }
+  }
+
+  function formatGpioSlotSummary(entry) {
+    const levelText = entry.level === 1 ? "HIGH" : entry.level === 0 ? "LOW" : "-";
+    const edges = typeof entry.edge_count === "number" ? entry.edge_count : 0;
+    const freqText = typeof entry.freq_hz === "number" ? `${entry.freq_hz.toFixed(1)}Hz` : "-Hz";
+    let tone = "ok";
+    let suffix = `${freqText} · ${edges} edges`;
+    if (entry.stuck_low) {
+      tone = "err";
+      suffix = `STUCK LOW · ${edges} edges`;
+    } else if (entry.stuck_high) {
+      tone = "warn";
+      suffix = `STUCK HIGH · ${edges} edges`;
+    }
+    return { text: `${levelText} · ${suffix}`, tone };
+  }
+
+  function renderGpioPreview(payload) {
+    const slots = (payload && payload.slots) || {};
+    for (const name of GPIO_SLOT_NAMES) {
+      const pill = $(`gpio-readout-${name}`);
+      if (!pill) continue;
+      const entry = slots[name];
+      if (!entry) {
+        pill.className = "pill pill-muted mono";
+        pill.textContent = "미측정";
+        continue;
+      }
+      const { text, tone } = formatGpioSlotSummary(entry);
+      pill.className = `pill pill-${tone} mono`;
+      pill.textContent = text;
+    }
+  }
+
+  function renderGpioEvidenceReadouts(evidenceList) {
+    const gpioEv = (evidenceList || []).find((e) => e.tool === "gpio.read_signals");
+    if (!gpioEv || gpioEv.status !== "ok" || !gpioEv.data) return;
+    const syntheticSlots = {};
+    for (const name of GPIO_SLOT_NAMES) {
+      if (
+        gpioEv.data[`${name}_level`] === undefined &&
+        gpioEv.data[`${name}_edges`] === undefined
+      ) {
+        continue;
+      }
+      syntheticSlots[name] = {
+        level: gpioEv.data[`${name}_level`],
+        edge_count: gpioEv.data[`${name}_edges`],
+        freq_hz: gpioEv.data[`${name}_freq_hz`],
+        stuck_low: gpioEv.data[`${name}_stuck_low`],
+        stuck_high: gpioEv.data[`${name}_stuck_high`],
+      };
+    }
+    if (Object.keys(syntheticSlots).length > 0) {
+      renderGpioPreview({ slots: syntheticSlots });
+    }
+  }
+
+  function updateGpioWiringHint(findings) {
+    const hint = $("gpio-wiring-hint");
+    if (!hint || state.profile !== "bench") return;
+
+    document.querySelectorAll("[data-slot-row]").forEach((row) => {
+      row.classList.remove("gpio-slot-recommended");
+    });
+
+    const codes = new Set((findings || []).map((f) => f.code));
+    const hints = [];
+    const recommendSlot = (slotName) => {
+      const row = document.querySelector(`[data-slot-row="${slotName}"]`);
+      if (row) row.classList.add("gpio-slot-recommended");
+    };
+
+    if (codes.has("FAN_FAULT_NO_ROTATION")) {
+      hints.push("미회전 원인 분리: hall_pulse (핀 29 + GND 핀 30)");
+      recommendSlot("hall_pulse");
+    }
+    if (codes.has("A_THERMAL_STATUS_MISSING")) {
+      hints.push("보드 A 무응답 분리: board_a_heartbeat (핀 31 + GND 핀 30)");
+      recommendSlot("board_a_heartbeat");
+    }
+    if (codes.has("BOARD_A_FAULT_TEMP_SENSOR")) {
+      hints.push("BMP280 고장 확인: i2c_sda / i2c_scl (핀 32/33 + GND 핀 34)");
+      recommendSlot("i2c_sda");
+      recommendSlot("i2c_scl");
+    }
+
+    if (hints.length === 0) {
+      hint.classList.add("hidden");
+      hint.textContent = "";
+      return;
+    }
+    hint.textContent = `권장 GPIO 배선: ${hints.join(" | ")}`;
+    hint.classList.remove("hidden");
+  }
+
+  async function runGpioPreview({ silent = false } = {}) {
+    if (!state.benchGpioAvailable || state.gpioPreviewInFlight) return;
+    const selected = getSelectedGpioSlots();
+    const statusEl = $("gpio-preview-status");
+    if (selected.length === 0) {
+      renderGpioPreview({ slots: {} });
+      if (statusEl) {
+        statusEl.textContent = "선택된 슬롯이 없습니다. 체크박스로 슬롯을 선택하세요.";
+      }
+      return;
+    }
+    state.gpioPreviewInFlight = true;
+    if (!silent && $("gpio-preview-once-btn")) {
+      $("gpio-preview-once-btn").disabled = true;
+    }
+    try {
+      const qs = new URLSearchParams({
+        slots: selected.join(","),
+        window_ms: "500",
+      });
+      const payload = await fetchJson(`/bench/gpio/preview?${qs.toString()}`);
+      renderGpioPreview(payload);
+      if (statusEl) {
+        statusEl.textContent = `최근 프리뷰 (${formatTime()}) · ${selected.join(", ")}`;
+      }
+    } catch (err) {
+      if (statusEl) {
+        statusEl.textContent = `프리뷰 실패: ${err.message}`;
+      }
+      if (!silent) {
+        pushEvent("warning", `GPIO 프리뷰 실패: ${err.message}`);
+      }
+    } finally {
+      state.gpioPreviewInFlight = false;
+      if (!silent && $("gpio-preview-once-btn")) {
+        $("gpio-preview-once-btn").disabled = !state.benchGpioAvailable;
+      }
+    }
+  }
+
+  function syncGpioPreviewTimer() {
+    if (state.gpioPreviewTimerId !== null) {
+      clearInterval(state.gpioPreviewTimerId);
+      state.gpioPreviewTimerId = null;
+    }
+    const toggle = $("gpio-preview-toggle");
+    if (!toggle || !toggle.checked || !state.benchGpioAvailable) return;
+    runGpioPreview({ silent: true });
+    state.gpioPreviewTimerId = setInterval(() => {
+      const panel = $("bench-gpio-panel");
+      if (panel && !panel.classList.contains("hidden") && panel.open) {
+        runGpioPreview({ silent: true });
+      }
+    }, 1000);
   }
 
   function renderHeaderBadges(diag) {
@@ -626,6 +815,9 @@
       if (state.mode === "fixture") {
         body.scenario = $("scenario-select").value || "bms_timeout";
       }
+      if (state.benchGpioAvailable) {
+        body.gpio_slots = getSelectedGpioSlots();
+      }
       if (useLlm) {
         body.llm_target = $("llm-target-select").value || "auto";
       }
@@ -645,6 +837,8 @@
       renderHeaderBadges(diag);
       renderAideTopology(diag);
       renderFindings(diag.findings || []);
+      updateGpioWiringHint(diag.findings || []);
+      renderGpioEvidenceReadouts(diag.evidence || []);
       renderAiSection(diag, useLlm);
       $("raw-json-pre").textContent = JSON.stringify(diag, null, 2);
       recordTransitionsFromDiagnosis(diag);
@@ -752,6 +946,31 @@
       renderEventLog();
     });
 
+    const pwmConfirm = $("pwm-divider-confirm");
+    const pwmCheckbox = $("gpio-slot-pwm_activity");
+    if (pwmConfirm && pwmCheckbox) {
+      pwmConfirm.addEventListener("change", () => {
+        const allowPwm = pwmConfirm.checked && state.benchGpioAvailable;
+        pwmCheckbox.disabled = !allowPwm;
+        if (!allowPwm) {
+          pwmCheckbox.checked = false;
+        }
+        updateGpioPanelBadge();
+      });
+    }
+    document.querySelectorAll("[data-gpio-slot]").forEach((cb) => {
+      cb.addEventListener("change", updateGpioPanelBadge);
+    });
+    if ($("gpio-preview-toggle")) {
+      $("gpio-preview-toggle").addEventListener("change", syncGpioPreviewTimer);
+    }
+    if ($("gpio-preview-once-btn")) {
+      $("gpio-preview-once-btn").addEventListener("click", () => runGpioPreview({ silent: false }));
+    }
+    if ($("gpio-diagnose-btn")) {
+      $("gpio-diagnose-btn").addEventListener("click", () => executeDiagnose({ useLlm: false }));
+    }
+
     try {
       const [health, caps, scResp] = await Promise.all([
         fetchJson("/health"),
@@ -762,7 +981,53 @@
       state.specId = caps.assessment_specification_id || "-";
       state.profile = caps.diagnostic_profile || "product";
       state.llmEnabled = Boolean(health.llm_enabled);
+      state.benchGpioAvailable = Boolean(caps.bench_gpio_available);
+      state.benchGpioDefaults = Array.isArray(caps.bench_gpio_slots_default)
+        ? caps.bench_gpio_slots_default
+        : [];
       state.scenarios = scResp.scenarios || [];
+
+      const gpioPanel = $("bench-gpio-panel");
+      if (gpioPanel) {
+        const isBench = state.profile === "bench";
+        gpioPanel.classList.toggle("hidden", !isBench);
+        if (isBench) {
+          if ($("gpio-fixture-note")) {
+            $("gpio-fixture-note").classList.toggle("hidden", state.benchGpioAvailable);
+          }
+          if ($("gpio-preview-toggle")) {
+            $("gpio-preview-toggle").disabled = !state.benchGpioAvailable;
+          }
+          if ($("gpio-preview-once-btn")) {
+            $("gpio-preview-once-btn").disabled = !state.benchGpioAvailable;
+          }
+          if ($("gpio-diagnose-btn")) {
+            $("gpio-diagnose-btn").disabled = !state.benchGpioAvailable;
+          }
+          if ($("pwm-divider-confirm")) {
+            $("pwm-divider-confirm").disabled = !state.benchGpioAvailable;
+          }
+          document.querySelectorAll("[data-gpio-slot]").forEach((cb) => {
+            const name = cb.dataset.gpioSlot;
+            if (!state.benchGpioAvailable) {
+              cb.disabled = true;
+              cb.checked = false;
+              return;
+            }
+            if (name === "pwm_activity") {
+              cb.disabled = !(pwmConfirm && pwmConfirm.checked);
+              cb.checked = false;
+            } else {
+              cb.disabled = false;
+              cb.checked = state.benchGpioDefaults.includes(name);
+            }
+          });
+          if (state.benchGpioDefaults.length > 0) {
+            gpioPanel.open = true;
+          }
+          updateGpioPanelBadge();
+        }
+      }
 
       const select = $("scenario-select");
       select.replaceChildren();

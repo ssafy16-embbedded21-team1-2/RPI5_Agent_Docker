@@ -5,6 +5,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from rpi5_agent.hw_collector import GPIO_PROBE_SLOTS
 from rpi5_agent.specification import FIXTURE_SPECIFICATION
 
 
@@ -41,6 +42,23 @@ class DiagnoseRequest(BaseModel):
     scenario: Scenario = Scenario.BMS_TIMEOUT
     use_llm: bool = False
     llm_target: LLMTarget = LLMTarget.AUTO
+    gpio_slots: list[str] | None = None
+
+    @field_validator("gpio_slots")
+    @classmethod
+    def validate_gpio_slots(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        deduped: list[str] = []
+        for raw_slot in value:
+            slot = raw_slot.strip()
+            if not slot:
+                continue
+            if slot not in GPIO_PROBE_SLOTS:
+                raise ValueError(f"Unknown GPIO probe slot: {slot}")
+            if slot not in deduped:
+                deduped.append(slot)
+        return deduped
 
     @model_validator(mode="after")
     def target_requires_llm(self) -> "DiagnoseRequest":

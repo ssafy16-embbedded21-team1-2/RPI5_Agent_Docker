@@ -2,13 +2,20 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from threading import BoundedSemaphore
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from rpi5_agent.config import Settings, build_live_specification
+from rpi5_agent.hw_collector import GPIO_PROBE_SLOTS
 from rpi5_agent.llm import RoutedSummarizer
-from rpi5_agent.models import DiagnoseRequest, Diagnosis, LLMTarget, Scenario
+from rpi5_agent.models import (
+    DiagnoseRequest,
+    Diagnosis,
+    DiagnosticProfile,
+    LLMTarget,
+    Scenario,
+)
 from rpi5_agent.specification import FIXTURE_SPECIFICATION, HW_TEST_SPECIFICATION
 from rpi5_agent.tools.collection import EvidenceProvider, allowed_tools
 from rpi5_agent.tools.live_provider import HttpHardwareProvider
@@ -89,7 +96,39 @@ def create_app(
             "project_focus": "known_equipment_verification",
             "assessment_specification_id": (live_spec.id if is_live else FIXTURE_SPECIFICATION.id),
             "fixture_verification": app.state.provider is None,
+            "bench_gpio_available": profile == DiagnosticProfile.BENCH and is_live,
+            "bench_gpio_slots_default": list(app.state.settings.bench_gpio_slots),
         }
+
+    @app.get("/bench/gpio/preview")
+    def bench_gpio_preview(
+        slots: str = Query(default=""),
+        window_ms: int = Query(default=500, ge=100, le=2000),
+    ) -> dict:
+        if app.state.settings.diagnostic_profile != DiagnosticProfile.BENCH or not isinstance(
+            app.state.provider, HttpHardwareProvider
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Bench GPIO preview requires DIAGNOSTIC_PROFILE=bench and live collector",
+            )
+        parsed_slots: list[str] = []
+        for raw in slots.split(","):
+            name = raw.strip()
+            if not name:
+                continue
+            if name not in GPIO_PROBE_SLOTS:
+                raise HTTPException(status_code=400, detail=f"Unknown GPIO probe slot: {name}")
+            if name not in parsed_slots:
+                parsed_slots.append(name)
+        status, body = app.state.provider.preview_gpio(tuple(parsed_slots), window_ms=window_ms)
+        if status != "ok" or not isinstance(body, dict):
+            code = getattr(body, "code", "collector_unreachable")
+            raise HTTPException(
+                status_code=504 if status == "timeout" else 502,
+                detail=f"GPIO preview failed: {code}",
+            )
+        return body
 
     @app.get("/verification/specification")
     def verification_specification() -> dict:
@@ -111,6 +150,11 @@ def create_app(
             )
         if request.llm_target == LLMTarget.EXTERNAL and not app.state.settings.external_llm_enabled:
             raise HTTPException(status_code=409, detail="Set EXTERNAL_LLM_ENABLED=true first")
+        if request.gpio_slots and app.state.settings.diagnostic_profile != DiagnosticProfile.BENCH:
+            raise HTTPException(
+                status_code=409,
+                detail="Set DIAGNOSTIC_PROFILE=bench to use bench GPIO probes",
+            )
         # One diagnostic run at a time; do not queue unbounded model requests on the Pi.
         if not app.state.diagnosis_slot.acquire(blocking=False):
             raise HTTPException(status_code=429, detail="A diagnosis is already running")
