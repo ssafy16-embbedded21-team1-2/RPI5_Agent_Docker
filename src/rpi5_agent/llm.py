@@ -129,8 +129,13 @@ class ChatSummarizer:
             default_headers=(
                 {"User-Agent": settings.external_llm_user_agent} if external else None
             ),
-            temperature=0.2,
-            max_tokens=(settings.external_llm_max_tokens if external else settings.llm_max_tokens),
+            # Newer reasoning models (e.g. gpt-6 family) reject non-default temperature values.
+            temperature=(None if external and not settings.external_llm_send_temperature else 0.2),
+            # Send the OpenAI-current `max_completion_tokens` explicitly: newer models reject
+            # the legacy `max_tokens` field, while compatible providers accept the new name.
+            max_completion_tokens=(
+                settings.external_llm_max_tokens if external else settings.llm_max_tokens
+            ),
             timeout=(
                 settings.external_llm_timeout_seconds if external else settings.llm_timeout_seconds
             ),

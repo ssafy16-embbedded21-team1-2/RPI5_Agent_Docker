@@ -61,6 +61,7 @@ class Settings(BaseSettings):
     external_llm_user_agent: str = "rpi5-diagnostic-agent/0.1.0"
     external_llm_timeout_seconds: float = Field(default=120, gt=0, le=300)
     external_llm_max_tokens: int = Field(default=4096, ge=1, le=8192)
+    external_llm_send_temperature: bool = True
     external_llm_response_format: Literal["prompt", "json_object", "json_schema"] = "prompt"
     external_llm_fallback_on_local_failure: bool = True
     auto_prefer_external_for_warnings: bool = True

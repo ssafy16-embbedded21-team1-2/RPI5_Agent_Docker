@@ -628,3 +628,32 @@ def test_aide_ecu_live_evidence_uses_phase2_prompt_targets(model_server):
     assert "BMP280" in system_prompt
     assert "냉각팬" in system_prompt
     assert "빌드·심벌" not in system_prompt
+
+
+def _external_chat_payload(**overrides):
+    from rpi5_agent.llm import ChatSummarizer
+
+    settings = Settings(
+        _env_file=None,
+        llm_enabled=True,
+        external_llm_enabled=True,
+        external_llm_api_key="test-key",
+        external_llm_max_tokens=512,
+        **overrides,
+    )
+    chat = ChatSummarizer(settings, external=True)
+    return chat.model._get_request_payload([("user", "hi")])
+
+
+def test_external_payload_uses_max_completion_tokens_and_temperature_by_default():
+    payload = _external_chat_payload()
+    assert payload["max_completion_tokens"] == 512
+    assert "max_tokens" not in payload
+    assert payload["temperature"] == 0.2
+
+
+def test_external_payload_can_omit_temperature_for_reasoning_models():
+    payload = _external_chat_payload(external_llm_send_temperature=False)
+    assert payload["max_completion_tokens"] == 512
+    assert "max_tokens" not in payload
+    assert "temperature" not in payload
