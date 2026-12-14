@@ -8,6 +8,7 @@ collector_port="${COLLECTOR_PORT:-8090}"
 can_interface="${CAN_INTERFACE:-can0}"
 can_id_scheme="${CAN_ID_SCHEME:-auto}"
 uart_target="${UART_TARGET:-hw_test_f103}"
+gpio_backend="${GPIO_PROBE_BACKEND:-direct}"
 
 if [[ ! -r "$collector_script" || ! -x "$python_bin" ]]; then
     echo "수집기 스크립트 또는 Python 실행 파일을 확인할 수 없습니다: ${collector_script}" >&2
@@ -21,11 +22,12 @@ if [[ ! "$docker_gateway" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
     exit 1
 fi
 
-echo "Hardware collector listening on ${docker_gateway}:${collector_port} (can=${can_interface}, scheme=${can_id_scheme}, uart_target=${uart_target})"
+echo "Hardware collector listening on ${docker_gateway}:${collector_port} (can=${can_interface}, scheme=${can_id_scheme}, uart_target=${uart_target}, gpio=${gpio_backend})"
 exec "$python_bin" "$collector_script" \
     --bind "$docker_gateway" \
     --port "$collector_port" \
     --can-interface "$can_interface" \
     --can-id-scheme "$can_id_scheme" \
-    --uart-target "$uart_target"
+    --uart-target "$uart_target" \
+    --gpio-backend "$gpio_backend"
 

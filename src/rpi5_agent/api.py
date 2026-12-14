@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from rpi5_agent.config import Settings, build_live_specification
-from rpi5_agent.hw_collector import GPIO_PROBE_SLOTS
+from rpi5_agent.hw_collector import valid_gpio_probe_slots
 from rpi5_agent.llm import RoutedSummarizer
 from rpi5_agent.models import (
     DiagnoseRequest,
@@ -97,6 +97,10 @@ def create_app(
             "assessment_specification_id": (live_spec.id if is_live else FIXTURE_SPECIFICATION.id),
             "fixture_verification": app.state.provider is None,
             "bench_gpio_available": profile == DiagnosticProfile.BENCH and is_live,
+            "bench_gpio_backend": app.state.settings.bench_gpio_backend,
+            "bench_gpio_supported_slots": list(
+                valid_gpio_probe_slots(app.state.settings.bench_gpio_backend)
+            ),
             "bench_gpio_slots_default": list(app.state.settings.bench_gpio_slots),
         }
 
@@ -112,12 +116,13 @@ def create_app(
                 status_code=409,
                 detail="Bench GPIO preview requires DIAGNOSTIC_PROFILE=bench and live collector",
             )
+        supported_slots = valid_gpio_probe_slots(app.state.settings.bench_gpio_backend)
         parsed_slots: list[str] = []
         for raw in slots.split(","):
             name = raw.strip()
             if not name:
                 continue
-            if name not in GPIO_PROBE_SLOTS:
+            if name not in supported_slots:
                 raise HTTPException(status_code=400, detail=f"Unknown GPIO probe slot: {name}")
             if name not in parsed_slots:
                 parsed_slots.append(name)
@@ -155,6 +160,14 @@ def create_app(
                 status_code=409,
                 detail="Set DIAGNOSTIC_PROFILE=bench to use bench GPIO probes",
             )
+        if request.gpio_slots:
+            supported_slots = valid_gpio_probe_slots(app.state.settings.bench_gpio_backend)
+            for slot in request.gpio_slots:
+                if slot not in supported_slots:
+                    raise HTTPException(
+                        status_code=422,
+                        detail=f"GPIO probe slot {slot!r} requires BENCH_GPIO_BACKEND=cd74hc4067",
+                    )
         # One diagnostic run at a time; do not queue unbounded model requests on the Pi.
         if not app.state.diagnosis_slot.acquire(blocking=False):
             raise HTTPException(status_code=429, detail="A diagnosis is already running")

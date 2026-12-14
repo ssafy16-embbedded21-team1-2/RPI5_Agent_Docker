@@ -5,7 +5,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from rpi5_agent.hw_collector import GPIO_PROBE_SLOTS
+from rpi5_agent.hw_collector import CD74HC4067_PROBE_SLOTS
 from rpi5_agent.specification import FIXTURE_SPECIFICATION
 
 
@@ -54,7 +54,7 @@ class DiagnoseRequest(BaseModel):
             slot = raw_slot.strip()
             if not slot:
                 continue
-            if slot not in GPIO_PROBE_SLOTS:
+            if slot not in CD74HC4067_PROBE_SLOTS:
                 raise ValueError(f"Unknown GPIO probe slot: {slot}")
             if slot not in deduped:
                 deduped.append(slot)

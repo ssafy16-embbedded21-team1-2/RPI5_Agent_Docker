@@ -554,6 +554,12 @@ class HttpHardwareProvider:
             if isinstance(window_ms, int | float)
             else self.gpio_window_ms
         }
+        backend = body.get("backend")
+        if isinstance(backend, str) and backend:
+            data["backend"] = backend
+        per_slot_ms = body.get("per_slot_window_ms")
+        if isinstance(per_slot_ms, int | float) and not isinstance(per_slot_ms, bool):
+            data["per_slot_window_ms"] = int(per_slot_ms)
         for slot in self.gpio_slots:
             entry = raw_slots.get(slot)
             if not isinstance(entry, dict):

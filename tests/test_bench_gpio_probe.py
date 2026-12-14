@@ -1,5 +1,6 @@
 import json
 import threading
+from types import SimpleNamespace
 from typing import Any
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -13,11 +14,14 @@ from rpi5_agent.assessment import evaluate_live_aide_ecu
 from rpi5_agent.config import Settings
 from rpi5_agent.evidence_summary import build_model_payload
 from rpi5_agent.hw_collector import (
+    CD74HC4067_DEFAULT_PINS,
+    CD74HC4067_PROBE_SLOTS,
     GPIO_PROBE_SLOTS,
     CanCollectorBuffer,
     UartCollectorBuffer,
     create_collector_http_server,
     read_gpio_probe_slots,
+    read_gpio_probe_slots_cd74hc4067,
 )
 from rpi5_agent.models import DiagnosticProfile, Scenario, ToolCall, ToolError, ToolResult
 from rpi5_agent.specification import AIDE_ECU_SPECIFICATION
@@ -528,6 +532,306 @@ def test_bench_gpio_preview_and_dynamic_per_request_opt_in() -> None:
                 not item["code"].startswith("GPIO_") for item in default_diag.json()["findings"]
             )
             assert preview_calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def _make_fake_gpiod(
+    *,
+    raise_on_wait: bool = False,
+) -> tuple[Any, list[tuple[str, Any]]]:
+    actions: list[tuple[str, Any]] = []
+    val_active = object()
+    val_inactive = object()
+    dir_in = object()
+    dir_out = object()
+    bias_disabled = object()
+    edge_both = object()
+
+    class FakeRequest:
+        def __init__(self) -> None:
+            self.pin_values: dict[int, Any] = {
+                pin: val_inactive for pin in CD74HC4067_DEFAULT_PINS.values()
+            }
+            self.pin_values[CD74HC4067_DEFAULT_PINS["en"]] = val_active
+            self.glitch_pending = False
+            self.poll_step = 0
+
+        def __enter__(self) -> Any:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            actions.append(("close", None))
+
+        def set_value(self, pin: int, value: Any) -> None:
+            bit = 1 if value is val_active else 0
+            self.pin_values[pin] = value
+            actions.append(("set", (pin, bit)))
+            if pin == CD74HC4067_DEFAULT_PINS["en"] and value is val_inactive:
+                # Simulate a switching transient edge right when EN asserts LOW.
+                self.glitch_pending = True
+                self.poll_step = 0
+
+        def wait_edge_events(self, *, timeout: Any) -> bool:
+            if raise_on_wait and self.poll_step > 0:
+                raise OSError("simulated gpiod read failure")
+            if self.glitch_pending and timeout.total_seconds() == 0:
+                return True
+            if timeout.total_seconds() > 0 and self.poll_step == 0:
+                self.poll_step += 1
+                return True
+            return False
+
+        def read_edge_events(self) -> list[Any]:
+            if self.glitch_pending:
+                self.glitch_pending = False
+                actions.append(("drain_glitch", 1))
+                return [SimpleNamespace(line_offset=CD74HC4067_DEFAULT_PINS["sig"])]
+            sig_pin = CD74HC4067_DEFAULT_PINS["sig"]
+            return [SimpleNamespace(line_offset=sig_pin) for _ in range(10)]
+
+        def get_value(self, pin: int) -> Any:
+            assert pin == CD74HC4067_DEFAULT_PINS["sig"]
+            s0 = 1 if self.pin_values[CD74HC4067_DEFAULT_PINS["s0"]] is val_active else 0
+            s1 = 1 if self.pin_values[CD74HC4067_DEFAULT_PINS["s1"]] is val_active else 0
+            s2 = 1 if self.pin_values[CD74HC4067_DEFAULT_PINS["s2"]] is val_active else 0
+            s3 = 1 if self.pin_values[CD74HC4067_DEFAULT_PINS["s3"]] is val_active else 0
+            channel = s0 | (s1 << 1) | (s2 << 2) | (s3 << 3)
+            return val_active if channel in {0, 12} else val_inactive
+
+    fake_gpiod = SimpleNamespace(
+        line=SimpleNamespace(
+            Value=SimpleNamespace(ACTIVE=val_active, INACTIVE=val_inactive),
+            Direction=SimpleNamespace(INPUT=dir_in, OUTPUT=dir_out),
+            Bias=SimpleNamespace(DISABLED=bias_disabled),
+            Edge=SimpleNamespace(BOTH=edge_both),
+        ),
+        LineSettings=lambda **kwargs: dict(kwargs),
+        request_lines=lambda chip, **kwargs: (
+            actions.append(("request_lines", (chip, sorted(kwargs["config"])))) or FakeRequest()
+        ),
+    )
+    return fake_gpiod, actions
+
+
+def test_cd74hc4067_break_before_make_driver_sequence_and_safety() -> None:
+    empty_res = read_gpio_probe_slots_cd74hc4067((), window_ms=1000)
+    assert empty_res == {
+        "status": "ok",
+        "backend": "gpiod_cd74hc4067",
+        "window_ms": 1000,
+        "slots": {},
+    }
+
+    with pytest.raises(ValueError, match="Unknown GPIO probe slot"):
+        read_gpio_probe_slots_cd74hc4067(("unknown_mux_slot",))
+
+    fake_gpiod, actions = _make_fake_gpiod()
+    clock = {"t": 0.0}
+    sleeps: list[float] = []
+
+    def fake_monotonic() -> float:
+        clock["t"] += 0.16
+        return clock["t"]
+
+    result = read_gpio_probe_slots_cd74hc4067(
+        ("hall_pulse", "pwm_activity", "pwr_3v3_a_good"),
+        window_ms=900,
+        gpiod_module=fake_gpiod,
+        sleep_fn=sleeps.append,
+        monotonic_fn=fake_monotonic,
+    )
+    assert result["status"] == "ok"
+    assert result["backend"] == "gpiod_cd74hc4067"
+    assert result["per_slot_window_ms"] == 300
+    assert sleeps == [0.003, 0.003, 0.003]
+
+    # Switching glitch edge drained; only real edges counted -> 10 / (2 * 0.3s) = 16.67 Hz.
+    assert result["slots"]["hall_pulse"]["mux_channel"] == 0
+    assert result["slots"]["hall_pulse"]["level"] == 1
+    assert result["slots"]["hall_pulse"]["edge_count"] == 10
+    assert result["slots"]["hall_pulse"]["freq_hz"] == pytest.approx(16.67, abs=0.01)
+    assert result["slots"]["pwm_activity"]["mux_channel"] == 4
+    assert result["slots"]["pwm_activity"]["level"] == 0
+    assert result["slots"]["pwr_3v3_a_good"]["mux_channel"] == 12
+    assert result["slots"]["pwr_3v3_a_good"]["level"] == 1
+
+    # Verify break-before-make pin sequence for C12 (binary 1100 -> s0=0, s1=0, s2=1, s3=1).
+    en_pin = CD74HC4067_DEFAULT_PINS["en"]
+    s0, s1, s2, s3 = (
+        CD74HC4067_DEFAULT_PINS["s0"],
+        CD74HC4067_DEFAULT_PINS["s1"],
+        CD74HC4067_DEFAULT_PINS["s2"],
+        CD74HC4067_DEFAULT_PINS["s3"],
+    )
+    c12_seq = [
+        ("set", (en_pin, 1)),
+        ("set", (s0, 0)),
+        ("set", (s1, 0)),
+        ("set", (s2, 1)),
+        ("set", (s3, 1)),
+        ("set", (en_pin, 0)),
+        ("drain_glitch", 1),
+        ("set", (en_pin, 1)),
+    ]
+    joined_set = [item for item in actions if item[0] in {"set", "drain_glitch"}]
+    # Expect C12 break-before-make sequence followed by the finally guard setting EN=HIGH.
+    assert joined_set[-(len(c12_seq) + 1) : -1] == c12_seq
+    assert joined_set[-1] == ("set", (en_pin, 1))
+
+    # Simulated gpiod error still disconnects MUX (EN=HIGH) in finally and returns unavailable.
+    err_gpiod, err_actions = _make_fake_gpiod(raise_on_wait=True)
+    clock2 = {"t": 0.0}
+
+    def slow_monotonic() -> float:
+        clock2["t"] += 0.05
+        return clock2["t"]
+
+    err_res = read_gpio_probe_slots_cd74hc4067(
+        ("hall_pulse",),
+        window_ms=300,
+        gpiod_module=err_gpiod,
+        sleep_fn=lambda _: None,
+        monotonic_fn=slow_monotonic,
+    )
+    assert err_res["status"] == "unavailable"
+    assert err_res["backend"] == "gpiod_cd74hc4067"
+    set_actions = [item for item in err_actions if item[0] == "set"]
+    assert set_actions[-1] == ("set", (en_pin, 1))
+
+
+def test_cd74hc4067_collector_http_agent_and_evidence_summary() -> None:
+    with pytest.raises(ValidationError, match="bench_gpio_backend='cd74hc4067'"):
+        Settings(bench_gpio_backend="direct", bench_gpio_slots=("board_b_heartbeat",))
+
+    mux_settings = Settings(
+        _env_file=None,
+        diagnostic_profile=DiagnosticProfile.BENCH,
+        evidence_provider="http_collector",
+        live_specification="aide_ecu",
+        bench_gpio_backend="cd74hc4067",
+        bench_gpio_slots=("board_b_heartbeat", "pwr_3v3_a_good"),
+    )
+    assert mux_settings.bench_gpio_slots == ("board_b_heartbeat", "pwr_3v3_a_good")
+
+    can_buffer = CanCollectorBuffer(can_id_scheme="pjt20")
+    uart_buffer = UartCollectorBuffer()
+    can_buffer.record_frame(0x100, bytes([80, 0, 0, 0, 0, 0, 0, 1]), dlc=8)
+    can_buffer.record_frame(0x300, bytes([0xA4, 0x01, 80, 0, 0, 0x01, 0x00, 1]), dlc=8)
+    can_buffer.record_frame(0x340, bytes([0xDC, 0x05, 80, 2, 0x00, 0, 0, 1]), dlc=8)
+
+    def fake_mux_reader(slots: tuple[str, ...], window_ms: int) -> dict[str, Any]:
+        return {
+            "status": "ok",
+            "backend": "gpiod_cd74hc4067",
+            "window_ms": window_ms,
+            "per_slot_window_ms": max(50, window_ms // len(slots)),
+            "slots": {
+                slot: {
+                    "mux_channel": CD74HC4067_PROBE_SLOTS[slot]["mux_channel"],
+                    "bcm_pin": 22,
+                    "physical_pin": 15,
+                    "level": 1,
+                    "edge_count": 6,
+                    "freq_hz": 12.0,
+                    "stuck_low": False,
+                    "stuck_high": False,
+                }
+                for slot in slots
+            },
+        }
+
+    server = create_collector_http_server(
+        "127.0.0.1",
+        0,
+        can_buffer=can_buffer,
+        uart_buffer=uart_buffer,
+        adapter_reader=lambda _: {
+            "operstate": "UP",
+            "can_state": "ERROR-ACTIVE",
+            "bitrate_bps": 500000,
+            "rx_packets": 10,
+            "tx_packets": 1,
+            "rx_errors": 0,
+            "tx_errors": 0,
+            "bus_errors": 0,
+            "rx_dropped": 0,
+            "rx_missed": 0,
+        },
+        port_probe=lambda: False,
+        gpio_reader=fake_mux_reader,
+        gpio_backend="cd74hc4067",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    base_url = f"http://127.0.0.1:{server.server_port}"
+    thread.start()
+    try:
+        with urlopen(f"{base_url}/health", timeout=3) as resp:
+            assert json.loads(resp.read().decode("utf-8"))["gpio_backend"] == "cd74hc4067"
+
+        post_req = Request(f"{base_url}/snapshot/gpio", data=b"{}", method="POST")
+        with pytest.raises(HTTPError) as exc_post:
+            urlopen(post_req, timeout=3)
+        assert exc_post.value.code == 405
+
+        # Direct backend rejects C5..C15 slots with 400 (preview) and 422 (diagnose).
+        direct_live = Settings(
+            _env_file=None,
+            diagnostic_profile=DiagnosticProfile.BENCH,
+            evidence_provider="http_collector",
+            live_specification="aide_ecu",
+            collector_base_url=base_url,
+            bench_gpio_backend="direct",
+            llm_enabled=False,
+        )
+        with TestClient(create_app(direct_live)) as client:
+            assert client.get("/capabilities").json()["bench_gpio_backend"] == "direct"
+            assert client.get("/bench/gpio/preview?slots=board_b_heartbeat").status_code == 400
+            bad_diag = client.post("/diagnose", json={"gpio_slots": ["board_b_heartbeat"]})
+            assert bad_diag.status_code == 422
+
+        # CD74HC4067 backend supports all 16 slots across preview, diagnose, and evidence summary.
+        mux_live = Settings(
+            _env_file=None,
+            diagnostic_profile=DiagnosticProfile.BENCH,
+            evidence_provider="http_collector",
+            live_specification="aide_ecu",
+            collector_base_url=base_url,
+            bench_gpio_backend="cd74hc4067",
+            llm_enabled=False,
+        )
+        with TestClient(create_app(mux_live)) as client:
+            caps = client.get("/capabilities").json()
+            assert caps["bench_gpio_backend"] == "cd74hc4067"
+            assert len(caps["bench_gpio_supported_slots"]) == 16
+
+            prev = client.get("/bench/gpio/preview?slots=board_b_heartbeat,can_rx_a&window_ms=500")
+            assert prev.status_code == 200
+            assert prev.json()["backend"] == "gpiod_cd74hc4067"
+            assert prev.json()["slots"]["can_rx_a"]["mux_channel"] == 9
+
+            diag = client.post(
+                "/diagnose",
+                json={"use_llm": False, "gpio_slots": ["board_b_heartbeat", "pwr_3v3_a_good"]},
+            )
+            assert diag.status_code == 200
+            diag_body = diag.json()
+            gpio_ev = next(e for e in diag_body["evidence"] if e["tool"] == "gpio.read_signals")
+            assert gpio_ev["data"]["backend"] == "gpiod_cd74hc4067"
+            assert gpio_ev["data"]["per_slot_window_ms"] == 500
+            assert gpio_ev["data"]["board_b_heartbeat_edges"] == 6
+            assert gpio_ev["data"]["pwr_3v3_a_good_level"] == 1
+
+            # Verify evidence_summary allowlist preserves C5..C15 scalars for LLM.
+            ev_models = [ToolResult.model_validate(item) for item in diag_body["evidence"]]
+            model_payload = build_model_payload(ev_models, [])
+            summary_gpio = next(
+                item for item in model_payload["evidence"] if item["tool"] == "gpio.read_signals"
+            )
+            assert summary_gpio["data"]["board_b_heartbeat_edges"] == 6
+            assert summary_gpio["data"]["pwr_3v3_a_good_level"] == 1
     finally:
         server.shutdown()
         server.server_close()

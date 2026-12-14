@@ -65,6 +65,57 @@ GPIO_PROBE_SLOTS: dict[str, dict[str, Any]] = {
     },
 }
 
+GpioProbeBackend = Literal["direct", "cd74hc4067"]
+
+CD74HC4067_DEFAULT_PINS: dict[str, int] = {
+    "s0": 5,
+    "s1": 6,
+    "s2": 12,
+    "s3": 13,
+    "en": 26,
+    "sig": 22,
+}
+
+_CD74HC4067_CHANNEL_ORDER: tuple[str, ...] = (
+    "hall_pulse",
+    "board_a_heartbeat",
+    "i2c_sda",
+    "i2c_scl",
+    "pwm_activity",
+    "board_b_heartbeat",
+    "board_a_nrst",
+    "board_b_nrst",
+    "can_tx_a",
+    "can_rx_a",
+    "can_tx_b",
+    "can_rx_b",
+    "pwr_3v3_a_good",
+    "pwr_3v3_b_good",
+    "aux_0",
+    "aux_1",
+)
+
+CD74HC4067_PROBE_SLOTS: dict[str, dict[str, Any]] = {
+    name: {
+        "mux_channel": ch,
+        "bcm_pin": CD74HC4067_DEFAULT_PINS["sig"],
+        "physical_pin": 15,
+        "gnd_pin": 30,
+        "requires_divider": ch == 4,
+    }
+    for ch, name in enumerate(_CD74HC4067_CHANNEL_ORDER)
+}
+
+_CD74HC4067_LOCK = threading.Lock()
+
+
+def valid_gpio_probe_slots(backend: GpioProbeBackend = "direct") -> dict[str, dict[str, Any]]:
+    """Return the slot mapping supported by the selected GPIO probe backend."""
+    if backend == "cd74hc4067":
+        return CD74HC4067_PROBE_SLOTS
+    return GPIO_PROBE_SLOTS
+
+
 UART_LINE_PATTERN = re.compile(
     r"^t=(\d+) ms TEC=(\d+) REC=(\d+) LEC=(\d+) EWG=(\d+) EPV=(\d+) BOFF=(\d+) "
     r"\| txreq=(\d+) txok=(\d+) txabort=(\d+) txbusy=(\d+) errcb=(\d+) "
@@ -740,6 +791,151 @@ def read_gpio_probe_slots(
         }
 
 
+def read_gpio_probe_slots_cd74hc4067(
+    slots: tuple[str, ...],
+    window_ms: int = 1000,
+    *,
+    chip_path: str = "/dev/gpiochip0",
+    pins: dict[str, int] | None = None,
+    settle_ms: float = 3.0,
+    gpiod_module: Any | None = None,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    monotonic_fn: Callable[[], float] = time.monotonic,
+) -> dict[str, Any]:
+    """Sample selected channels through a CD74HC4067 16:1 MUX using break-before-make."""
+    for slot in slots:
+        if slot not in CD74HC4067_PROBE_SLOTS:
+            raise ValueError(f"Unknown GPIO probe slot: {slot}")
+    clamped_window = max(100, min(window_ms, 2000))
+    if not slots:
+        return {
+            "status": "ok",
+            "backend": "gpiod_cd74hc4067",
+            "window_ms": clamped_window,
+            "slots": {},
+        }
+
+    pin_map = dict(CD74HC4067_DEFAULT_PINS)
+    if pins is not None:
+        pin_map.update(pins)
+    addr_pins = (pin_map["s0"], pin_map["s1"], pin_map["s2"], pin_map["s3"])
+    en_pin = pin_map["en"]
+    sig_pin = pin_map["sig"]
+    per_slot_ms = max(50, clamped_window // len(slots))
+
+    with _CD74HC4067_LOCK:
+        if gpiod_module is None:
+            try:
+                import gpiod as runtime_gpiod
+            except ImportError:
+                return {
+                    "status": "unavailable",
+                    "backend": "gpiod_cd74hc4067",
+                    "window_ms": clamped_window,
+                    "slots": {},
+                    "error": "gpiod_unavailable",
+                }
+        else:
+            runtime_gpiod = gpiod_module
+
+        try:
+            active_val = runtime_gpiod.line.Value.ACTIVE
+            inactive_val = runtime_gpiod.line.Value.INACTIVE
+            en_settings = runtime_gpiod.LineSettings(
+                direction=runtime_gpiod.line.Direction.OUTPUT,
+                output_value=active_val,  # EN is active-LOW; start disconnected (Hi-Z).
+            )
+            addr_settings = runtime_gpiod.LineSettings(
+                direction=runtime_gpiod.line.Direction.OUTPUT,
+                output_value=inactive_val,
+            )
+            sig_settings = runtime_gpiod.LineSettings(
+                direction=runtime_gpiod.line.Direction.INPUT,
+                bias=runtime_gpiod.line.Bias.DISABLED,
+                edge_detection=runtime_gpiod.line.Edge.BOTH,
+            )
+            config: dict[int, Any] = {
+                en_pin: en_settings,
+                sig_pin: sig_settings,
+            }
+            for apin in addr_pins:
+                config[apin] = addr_settings
+
+            slot_results: dict[str, dict[str, Any]] = {}
+            with runtime_gpiod.request_lines(
+                chip_path, consumer="rpi5-hw-collector", config=config
+            ) as request:
+                try:
+                    for slot in slots:
+                        meta = CD74HC4067_PROBE_SLOTS[slot]
+                        channel = int(meta["mux_channel"])
+
+                        # Break before make: isolate MUX, switch S0..S3, then enable target channel.
+                        request.set_value(en_pin, active_val)
+                        for bit, apin in enumerate(addr_pins):
+                            request.set_value(
+                                apin, active_val if ((channel >> bit) & 1) else inactive_val
+                            )
+                        request.set_value(en_pin, inactive_val)
+
+                        if settle_ms > 0:
+                            sleep_fn(settle_ms / 1000.0)
+
+                        # Drain switching transients once before counting real signal edges.
+                        if request.wait_edge_events(timeout=timedelta(0)):
+                            request.read_edge_events()
+
+                        edges = 0
+                        deadline = monotonic_fn() + (per_slot_ms / 1000.0)
+                        while True:
+                            remaining = deadline - monotonic_fn()
+                            if remaining <= 0:
+                                break
+                            if request.wait_edge_events(timeout=timedelta(seconds=remaining)):
+                                for event in request.read_edge_events():
+                                    offset = getattr(event, "line_offset", sig_pin)
+                                    if offset == sig_pin:
+                                        edges += 1
+
+                        val = request.get_value(sig_pin)
+                        level = 1 if val == active_val else 0
+                        request.set_value(en_pin, active_val)
+
+                        freq_hz = round(edges / (2.0 * (per_slot_ms / 1000.0)), 2)
+                        slot_results[slot] = {
+                            "mux_channel": channel,
+                            "bcm_pin": sig_pin,
+                            "physical_pin": meta["physical_pin"],
+                            "level": level,
+                            "edge_count": edges,
+                            "freq_hz": freq_hz,
+                            "stuck_low": edges == 0 and level == 0,
+                            "stuck_high": edges == 0 and level == 1,
+                        }
+                finally:
+                    # Always leave all 16 channels disconnected (EN=HIGH) on exit or error.
+                    try:
+                        request.set_value(en_pin, active_val)
+                    except OSError:
+                        pass
+
+            return {
+                "status": "ok",
+                "backend": "gpiod_cd74hc4067",
+                "window_ms": clamped_window,
+                "per_slot_window_ms": per_slot_ms,
+                "slots": slot_results,
+            }
+        except (AttributeError, OSError):
+            return {
+                "status": "unavailable",
+                "backend": "gpiod_cd74hc4067",
+                "window_ms": clamped_window,
+                "slots": {},
+                "error": "gpiod_unavailable",
+            }
+
+
 def create_collector_http_server(
     host: str,
     port: int,
@@ -752,13 +948,21 @@ def create_collector_http_server(
     adapter_reader: Callable[[str], dict[str, Any]] | None = None,
     port_probe: Callable[[], bool] | None = None,
     gpio_reader: Callable[[tuple[str, ...], int], dict[str, Any]] | None = None,
+    gpio_backend: GpioProbeBackend = "direct",
 ) -> ThreadingHTTPServer:
     """Create the strictly read-only host HTTP snapshot server."""
     read_adapter = adapter_reader if adapter_reader is not None else read_ip_link_can_state
     check_port = (
         port_probe if port_probe is not None else (lambda: os.path.exists(uart_device_path))
     )
-    read_gpio = gpio_reader if gpio_reader is not None else read_gpio_probe_slots
+    allowed_gpio_slots = valid_gpio_probe_slots(gpio_backend)
+    default_gpio_backend_tag = "gpiod_cd74hc4067" if gpio_backend == "cd74hc4067" else "gpiod"
+    if gpio_reader is not None:
+        read_gpio = gpio_reader
+    elif gpio_backend == "cd74hc4067":
+        read_gpio = read_gpio_probe_slots_cd74hc4067
+    else:
+        read_gpio = read_gpio_probe_slots
 
     class CollectorHandler(BaseHTTPRequestHandler):
         def _send_json(self, status: int, body: dict[str, Any]) -> None:
@@ -791,6 +995,7 @@ def create_collector_http_server(
                         "uart_target": uart_target,
                         "uart_device_by_id": uart_device_path,
                         "uart_port_present": check_port(),
+                        "gpio_backend": gpio_backend,
                     },
                 )
                 return
@@ -863,7 +1068,7 @@ def create_collector_http_server(
                     slot = item.strip()
                     if not slot:
                         continue
-                    if slot not in GPIO_PROBE_SLOTS:
+                    if slot not in allowed_gpio_slots:
                         self._send_json(
                             HTTPStatus.BAD_REQUEST,
                             {"error": "unknown_gpio_slot", "slot": slot},
@@ -877,7 +1082,7 @@ def create_collector_http_server(
                         HTTPStatus.OK,
                         {
                             "status": "ok",
-                            "backend": "gpiod",
+                            "backend": default_gpio_backend_tag,
                             "window_ms": window_ms,
                             "slots": {},
                         },
@@ -888,7 +1093,7 @@ def create_collector_http_server(
                 except Exception as exc:
                     gpio_payload = {
                         "status": "unavailable",
-                        "backend": "gpiod",
+                        "backend": default_gpio_backend_tag,
                         "window_ms": window_ms,
                         "slots": {},
                         "error": type(exc).__name__,

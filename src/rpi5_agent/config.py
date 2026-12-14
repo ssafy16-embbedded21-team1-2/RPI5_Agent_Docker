@@ -3,7 +3,11 @@ from typing import Annotated, Literal
 from pydantic import Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-from rpi5_agent.hw_collector import GPIO_PROBE_SLOTS
+from rpi5_agent.hw_collector import (
+    CD74HC4067_PROBE_SLOTS,
+    GpioProbeBackend,
+    valid_gpio_probe_slots,
+)
 from rpi5_agent.models import DiagnosticProfile
 from rpi5_agent.specification import (
     ACTIVE_DIAG_SPECIFICATION,
@@ -44,6 +48,7 @@ class Settings(BaseSettings):
     collector_timeout_seconds: float = Field(default=3.0, gt=0, le=30)
     collector_can_interface: str = Field(default="can0", pattern=r"^[a-zA-Z0-9_.-]{1,16}$")
     collector_uart_target: str = Field(default="hw_test_f103", pattern=r"^[a-zA-Z0-9_.-]{1,64}$")
+    bench_gpio_backend: GpioProbeBackend = "direct"
     bench_gpio_slots: Annotated[tuple[str, ...], NoDecode] = ()
     bench_gpio_window_ms: int = Field(default=1000, ge=100, le=2000)
 
@@ -82,7 +87,7 @@ class Settings(BaseSettings):
             slot = raw.strip()
             if not slot:
                 continue
-            if slot not in GPIO_PROBE_SLOTS:
+            if slot not in CD74HC4067_PROBE_SLOTS:
                 raise ValueError(f"Unknown bench GPIO slot: {slot}")
             if slot not in deduped:
                 deduped.append(slot)
@@ -172,6 +177,12 @@ class Settings(BaseSettings):
             if any(ord(char) < 33 or ord(char) > 126 for char in key):
                 raise ValueError(
                     "EXTERNAL_LLM_API_KEY must not contain whitespace/control characters"
+                )
+        supported_slots = valid_gpio_probe_slots(self.bench_gpio_backend)
+        for slot in self.bench_gpio_slots:
+            if slot not in supported_slots:
+                raise ValueError(
+                    f"Bench GPIO slot {slot!r} requires bench_gpio_backend='cd74hc4067'"
                 )
         return self
 

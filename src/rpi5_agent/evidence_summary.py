@@ -3,6 +3,7 @@
 import json
 
 from rpi5_agent.errors import SummaryError
+from rpi5_agent.hw_collector import CD74HC4067_PROBE_SLOTS
 from rpi5_agent.models import Finding, ToolError, ToolResult
 from rpi5_agent.specification import (
     AIDE_ECU_SPECIFICATION,
@@ -118,31 +119,13 @@ DATA_FIELDS = {
     "serial.get_identity": {"device_id", "boot_id", "firmware_build_id", "schema_version"},
     "gpio.read_signals": {
         "window_ms",
-        "hall_pulse_level",
-        "hall_pulse_edges",
-        "hall_pulse_freq_hz",
-        "hall_pulse_stuck_low",
-        "hall_pulse_stuck_high",
-        "board_a_heartbeat_level",
-        "board_a_heartbeat_edges",
-        "board_a_heartbeat_freq_hz",
-        "board_a_heartbeat_stuck_low",
-        "board_a_heartbeat_stuck_high",
-        "i2c_sda_level",
-        "i2c_sda_edges",
-        "i2c_sda_freq_hz",
-        "i2c_sda_stuck_low",
-        "i2c_sda_stuck_high",
-        "i2c_scl_level",
-        "i2c_scl_edges",
-        "i2c_scl_freq_hz",
-        "i2c_scl_stuck_low",
-        "i2c_scl_stuck_high",
-        "pwm_activity_level",
-        "pwm_activity_edges",
-        "pwm_activity_freq_hz",
-        "pwm_activity_stuck_low",
-        "pwm_activity_stuck_high",
+        "per_slot_window_ms",
+        "backend",
+        *{
+            f"{slot}_{suffix}"
+            for slot in CD74HC4067_PROBE_SLOTS
+            for suffix in ("level", "edges", "freq_hz", "stuck_low", "stuck_high")
+        },
     },
 }
 

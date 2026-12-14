@@ -124,6 +124,11 @@ def main() -> int:
     parser.add_argument("--b-fan-status-id", type=_parse_standard_can_id, default=None)
     parser.add_argument("--uart-target", default="hw_test_f103")
     parser.add_argument("--uart-device", default=DEFAULT_UART_DEVICE_BY_ID)
+    parser.add_argument(
+        "--gpio-backend",
+        choices=("direct", "cd74hc4067"),
+        default=os.environ.get("GPIO_PROBE_BACKEND", "direct"),
+    )
     args = parser.parse_args()
 
     can_buffer = CanCollectorBuffer(
@@ -156,6 +161,7 @@ def main() -> int:
         can_interface=args.can_interface,
         uart_target=args.uart_target,
         uart_device_path=args.uart_device,
+        gpio_backend=args.gpio_backend,
     )
 
     def _handle_signal(_signum: int, _frame: object) -> None:
