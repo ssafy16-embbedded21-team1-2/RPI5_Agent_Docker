@@ -148,3 +148,40 @@
 ```
 
 - **운영 전환 결과**: RPi 5 운영 `.env`의 `EXTERNAL_LLM_MODEL`을 `gemma4:26b`에서 `amazon-ergo`로 변경하고 `docker compose up -d --force-recreate` 후 `GET /health` (`200`), `GET /` (`200`), `POST /diagnose` (`generated`, `8.28초`) 정상 동작을 확인했다. (`gemma4:26b`와 `qwen3.6-colibri`는 예비 대안으로 유지)
+
+---
+
+## 8. 2026-12-11 GMS 외부 OpenAI 호환 API (`gpt-6-luna` · `gpt-5.4-nano`) 검증 및 호환 보완 (`PJT-14`)
+
+검증일: 2026-12-11 (`https://gms.ssafy.io/gmsapi/api.openai.com/v1`, `timeout=60.0초`, `max_tokens=1024`, PC `TestClient` 인메모리 설정). *(보안상 API 키와 `.env` 실측 값은 저장소에 기록하지 않음)*
+
+### 8-1. 호환성 이슈 원인 및 코드 보완 (`361b98b`)
+
+* 초기 `gpt-6-luna` 호출 시 `max_tokens` 필드 및 `temperature=0.2` 전송으로 인해 `HTTP 400`(`OpenAIInvalidRequestError`: `max_completion_tokens` 필수 및 기본 `temperature=1` 외 거부)이 발생했다.
+* [src/rpi5_agent/llm.py](../src/rpi5_agent/llm.py)에서 `max_completion_tokens`를 명시 전송하도록 개선하고, [src/rpi5_agent/config.py](../src/rpi5_agent/config.py)·[compose.yaml](../compose.yaml)·[.env.example](../.env.example)에 `EXTERNAL_LLM_SEND_TEMPERATURE` 스위치(기본값 `true`, `false` 시 `temperature` 미전송)를 추가했으며, [tests/test_model_integration.py](../tests/test_model_integration.py)에 payload 회귀 테스트 2건(`212 passed`)을 반영했다.
+
+### 8-2. GMS 모델 2종 비교 검증 결과 (`bms_timeout` · `bus_off` · `crash_recorded`)
+
+| 모델 / 응답 형식 | `EXTERNAL_LLM_SEND_TEMPERATURE` | `bms_timeout` | `bus_off` | `crash_recorded` | 요약 평가 |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **`gpt-6-luna`** (`json_schema`) | `false` | **3.62초** (487 / 337 tok) | **4.75초** (467 / 392 tok) | **3.25초** (679 / 278 tok) | **3/3 통과** · 문장 완결성·가드레일 준수 우수 (1 Credit/호출) |
+| **`gpt-6-luna`** (`prompt`) | `false` | 실패 (`hypothesis` 62자 > 50자, 4.11초) | 3.50초 (417 / 370 tok) | 5.35초 (629 / 771 tok) | `prompt` 모드에서는 50자 길이 초과 발생 → `json_schema` 권장 |
+| **`gpt-5.4-nano`** (`json_schema`) | `true` | **1.52초** (487 / 70 tok) | **1.16초** (467 / 84 tok) | **1.63초** (679 / 69 tok) | **3/3 통과** · 최단 지연(1.2\~1.6초), 단 50자 경계 끝 글자 절단 경향 |
+
+2026-12-11 `gpt-6-luna` (`json_schema`, `EXTERNAL_LLM_SEND_TEMPERATURE=false`) 실제 응답 예시:
+
+```json
+{
+  "hypothesis": "과거 부팅·빌드에서 발생한 크래시 기록일 가능성이 있습니다.",
+  "next_check": "기록 당시 빌드와 일치하는 심벌로 PC를 분석하고 현재 재현 여부를 확인하세요."
+}
+```
+
+### 8-3. GMS 전환 시 `.env` 설정 예시 (참고)
+
+* RPi 5 운영 `.env`는 현재 Pamout `amazon-ergo`로 유지 중이며, GMS `gpt-6-luna`로 전환하려면 `.env`에 아래 항목을 설정한 뒤 `docker compose up -d --force-recreate`를 실행하면 된다.
+  * `EXTERNAL_LLM_BASE_URL=https://gms.ssafy.io/gmsapi/api.openai.com/v1`
+  * `EXTERNAL_LLM_MODEL=gpt-6-luna`
+  * `EXTERNAL_LLM_RESPONSE_FORMAT=json_schema`
+  * `EXTERNAL_LLM_SEND_TEMPERATURE=false`
+  * `EXTERNAL_LLM_API_KEY=<개인_발급_GMS_키>`
