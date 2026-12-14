@@ -60,7 +60,7 @@
     0x03: "0x03 CMD_TIMEOUT",
   };
 
-  const GPIO_SLOT_NAMES = [
+  const GPIO_DIRECT_SLOT_NAMES = [
     "hall_pulse",
     "board_a_heartbeat",
     "i2c_sda",
@@ -68,12 +68,97 @@
     "pwm_activity",
   ];
 
+  const GPIO_MUX_SLOT_META = {
+    hall_pulse: {
+      ch: 0,
+      pins: "MUX C0 (자동 전환 · SIG GPIO22)",
+      desc: "보드 B 홀 센서 PB6 (3.3V)",
+    },
+    board_a_heartbeat: {
+      ch: 1,
+      pins: "MUX C1 (자동 전환 · SIG GPIO22)",
+      desc: "보드 A 생존 토글 핀 PA5 (3.3V)",
+    },
+    i2c_sda: {
+      ch: 2,
+      pins: "MUX C2 (자동 전환 · SIG GPIO22)",
+      desc: "보드 A BMP280 SDA (3.3V)",
+    },
+    i2c_scl: {
+      ch: 3,
+      pins: "MUX C3 (자동 전환 · SIG GPIO22)",
+      desc: "보드 A BMP280 SCL (3.3V)",
+    },
+    pwm_activity: {
+      ch: 4,
+      pins: "MUX C4 (자동 전환 · 5V→3.3V 분압 필수)",
+      desc: "팬 PWM 구동 신호 PA8",
+    },
+    board_b_heartbeat: {
+      ch: 5,
+      pins: "MUX C5 · SIG GPIO22 (핀 15)",
+      desc: "보드 B 생존 토글 핀 (MCU 정지 vs CAN 경로 분리)",
+    },
+    board_a_nrst: {
+      ch: 6,
+      pins: "MUX C6 · SIG GPIO22 (핀 15)",
+      desc: "보드 A NRST (리셋 LOW 고착/반복 리셋 감시)",
+    },
+    board_b_nrst: {
+      ch: 7,
+      pins: "MUX C7 · SIG GPIO22 (핀 15)",
+      desc: "보드 B NRST (리셋 LOW 고착/반복 리셋 감시)",
+    },
+    can_tx_a: {
+      ch: 8,
+      pins: "MUX C8 · SIG GPIO22 (핀 15)",
+      desc: "보드 A MCU↔트랜시버 CAN TX 로직 신호",
+    },
+    can_rx_a: {
+      ch: 9,
+      pins: "MUX C9 · SIG GPIO22 (핀 15)",
+      desc: "보드 A MCU↔트랜시버 CAN RX 로직 신호",
+    },
+    can_tx_b: {
+      ch: 10,
+      pins: "MUX C10 · SIG GPIO22 (핀 15)",
+      desc: "보드 B MCU↔트랜시버 CAN TX 로직 신호",
+    },
+    can_rx_b: {
+      ch: 11,
+      pins: "MUX C11 · SIG GPIO22 (핀 15)",
+      desc: "보드 B MCU↔트랜시버 CAN RX 로직 신호",
+    },
+    pwr_3v3_a_good: {
+      ch: 12,
+      pins: "MUX C12 · SIG GPIO22 (핀 15)",
+      desc: "보드 A 3.3V 전원 레일 인가 여부",
+    },
+    pwr_3v3_b_good: {
+      ch: 13,
+      pins: "MUX C13 · SIG GPIO22 (핀 15)",
+      desc: "보드 B 3.3V 전원 레일 인가 여부",
+    },
+    aux_0: {
+      ch: 14,
+      pins: "MUX C14 · SIG GPIO22 (핀 15)",
+      desc: "예비 벤치 디지털 프로브 채널 0",
+    },
+    aux_1: {
+      ch: 15,
+      pins: "MUX C15 · SIG GPIO22 (핀 15)",
+      desc: "예비 벤치 디지털 프로브 채널 1",
+    },
+  };
+
   const state = {
     mode: "fixture",
     specId: "-",
     profile: "product",
     llmEnabled: false,
     benchGpioAvailable: false,
+    benchGpioBackend: "direct",
+    benchGpioSupportedSlots: [...GPIO_DIRECT_SLOT_NAMES],
     benchGpioDefaults: [],
     scenarios: [],
     requestInFlight: false,
@@ -321,9 +406,72 @@
     return { text: `${levelText} · ${suffix}`, tone };
   }
 
+  function setupGpioBackendUi() {
+    const backendBadge = $("gpio-backend-badge");
+    const extraWrap = $("gpio-mux-extra-wrap");
+    const extraList = $("gpio-mux-extra-list");
+    const isMux = state.benchGpioBackend === "cd74hc4067";
+
+    if (backendBadge) {
+      backendBadge.className = `pill mono ${isMux ? "pill-ok" : "pill-muted"}`;
+      backendBadge.textContent = isMux ? "CD74HC4067 · 16CH MUX" : "DIRECT · 5CH";
+    }
+    if (!extraWrap || !extraList) return;
+
+    extraList.replaceChildren();
+    extraWrap.classList.toggle("hidden", !isMux);
+    if (!isMux) {
+      return;
+    }
+
+    document.querySelectorAll("[data-slot-pins]").forEach((pinEl) => {
+      const slot = pinEl.dataset.slotPins;
+      const meta = slot ? GPIO_MUX_SLOT_META[slot] : null;
+      if (meta) {
+        pinEl.textContent = meta.pins;
+      }
+    });
+
+    const extraSlots = state.benchGpioSupportedSlots.filter(
+      (name) => !GPIO_DIRECT_SLOT_NAMES.includes(name)
+    );
+    for (const name of extraSlots) {
+      const meta = GPIO_MUX_SLOT_META[name] || {
+        ch: "?",
+        pins: "MUX 확장 채널",
+        desc: "벤치 디지털 프로브 확장 슬롯",
+      };
+      const row = el("div", "gpio-slot-row");
+      row.dataset.slotRow = name;
+
+      const label = document.createElement("label");
+      label.className = "gpio-slot-check";
+      label.htmlFor = `gpio-slot-${name}`;
+
+      const cb = document.createElement("input");
+      cb.id = `gpio-slot-${name}`;
+      cb.type = "checkbox";
+      cb.dataset.gpioSlot = name;
+      cb.addEventListener("change", updateGpioPanelBadge);
+
+      const metaDiv = el("div", "gpio-slot-meta");
+      metaDiv.append(
+        el("span", "gpio-slot-name mono", name),
+        el("span", "gpio-slot-pins mono", meta.pins),
+        el("span", "gpio-slot-desc", meta.desc)
+      );
+      label.append(cb, metaDiv);
+
+      const readout = el("span", "pill pill-muted mono", "미측정");
+      readout.id = `gpio-readout-${name}`;
+      row.append(label, readout);
+      extraList.appendChild(row);
+    }
+  }
+
   function renderGpioPreview(payload) {
     const slots = (payload && payload.slots) || {};
-    for (const name of GPIO_SLOT_NAMES) {
+    for (const name of state.benchGpioSupportedSlots) {
       const pill = $(`gpio-readout-${name}`);
       if (!pill) continue;
       const entry = slots[name];
@@ -342,7 +490,7 @@
     const gpioEv = (evidenceList || []).find((e) => e.tool === "gpio.read_signals");
     if (!gpioEv || gpioEv.status !== "ok" || !gpioEv.data) return;
     const syntheticSlots = {};
-    for (const name of GPIO_SLOT_NAMES) {
+    for (const name of state.benchGpioSupportedSlots) {
       if (
         gpioEv.data[`${name}_level`] === undefined &&
         gpioEv.data[`${name}_edges`] === undefined
@@ -372,23 +520,40 @@
 
     const codes = new Set((findings || []).map((f) => f.code));
     const hints = [];
+    const isMux = state.benchGpioBackend === "cd74hc4067";
     const recommendSlot = (slotName) => {
       const row = document.querySelector(`[data-slot-row="${slotName}"]`);
       if (row) row.classList.add("gpio-slot-recommended");
     };
 
     if (codes.has("FAN_FAULT_NO_ROTATION")) {
-      hints.push("미회전 원인 분리: hall_pulse (핀 29 + GND 핀 30)");
+      hints.push(
+        isMux
+          ? "미회전 원인 분리: hall_pulse (MUX C0 자동 전환)"
+          : "미회전 원인 분리: hall_pulse (핀 29 + GND 핀 30)"
+      );
       recommendSlot("hall_pulse");
     }
     if (codes.has("A_THERMAL_STATUS_MISSING")) {
-      hints.push("보드 A 무응답 분리: board_a_heartbeat (핀 31 + GND 핀 30)");
+      hints.push(
+        isMux
+          ? "보드 A 무응답 분리: board_a_heartbeat (MUX C1 자동 전환)"
+          : "보드 A 무응답 분리: board_a_heartbeat (핀 31 + GND 핀 30)"
+      );
       recommendSlot("board_a_heartbeat");
     }
     if (codes.has("BOARD_A_FAULT_TEMP_SENSOR")) {
-      hints.push("BMP280 고장 확인: i2c_sda / i2c_scl (핀 32/33 + GND 핀 34)");
+      hints.push(
+        isMux
+          ? "BMP280 고장 확인: i2c_sda / i2c_scl (MUX C2/C3 자동 전환)"
+          : "BMP280 고장 확인: i2c_sda / i2c_scl (핀 32/33 + GND 핀 34)"
+      );
       recommendSlot("i2c_sda");
       recommendSlot("i2c_scl");
+    }
+    if (isMux && codes.has("B_FAN_STATUS_MISSING")) {
+      hints.push("보드 B 무응답 분리: board_b_heartbeat (MUX C5 자동 전환)");
+      recommendSlot("board_b_heartbeat");
     }
 
     if (hints.length === 0) {
@@ -423,7 +588,11 @@
       const payload = await fetchJson(`/bench/gpio/preview?${qs.toString()}`);
       renderGpioPreview(payload);
       if (statusEl) {
-        statusEl.textContent = `최근 프리뷰 (${formatTime()}) · ${selected.join(", ")}`;
+        const perSlot =
+          typeof payload.per_slot_window_ms === "number"
+            ? ` · 채널당 ${payload.per_slot_window_ms}ms`
+            : "";
+        statusEl.textContent = `최근 프리뷰 (${formatTime()}${perSlot}) · ${selected.join(", ")}`;
       }
     } catch (err) {
       if (statusEl) {
@@ -982,6 +1151,11 @@
       state.profile = caps.diagnostic_profile || "product";
       state.llmEnabled = Boolean(health.llm_enabled);
       state.benchGpioAvailable = Boolean(caps.bench_gpio_available);
+      state.benchGpioBackend = caps.bench_gpio_backend || "direct";
+      state.benchGpioSupportedSlots =
+        Array.isArray(caps.bench_gpio_supported_slots) && caps.bench_gpio_supported_slots.length > 0
+          ? caps.bench_gpio_supported_slots
+          : [...GPIO_DIRECT_SLOT_NAMES];
       state.benchGpioDefaults = Array.isArray(caps.bench_gpio_slots_default)
         ? caps.bench_gpio_slots_default
         : [];
@@ -992,6 +1166,7 @@
         const isBench = state.profile === "bench";
         gpioPanel.classList.toggle("hidden", !isBench);
         if (isBench) {
+          setupGpioBackendUi();
           if ($("gpio-fixture-note")) {
             $("gpio-fixture-note").classList.toggle("hidden", state.benchGpioAvailable);
           }

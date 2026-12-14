@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RPi 5 Diagnostic Console</title>
-  <link rel="stylesheet" href="/static/styles.css?v=0.1.2" />
+  <link rel="stylesheet" href="/static/styles.css?v=0.1.3" />
 </head>
 <body>
   <header class="topbar">
@@ -207,7 +207,10 @@
           <span class="gpio-title-text">벤치 전용 GPIO 프로브 (On-Demand)</span>
           <span class="panel-sub">Hi-Z 읽기 전용 점검 · 필요한 슬롯만 점퍼 선으로 연결</span>
         </div>
-        <span id="gpio-panel-badge" class="pill pill-muted">BENCH 전용 · 기본 미배선</span>
+        <div class="gpio-summary-badges">
+          <span id="gpio-backend-badge" class="pill pill-muted mono">DIRECT · 5CH</span>
+          <span id="gpio-panel-badge" class="pill pill-muted">BENCH 전용 · 기본 미배선</span>
+        </div>
       </summary>
 
       <div class="gpio-body">
@@ -236,7 +239,7 @@
               <input id="gpio-slot-hall_pulse" type="checkbox" data-gpio-slot="hall_pulse" />
               <div class="gpio-slot-meta">
                 <span class="gpio-slot-name mono">hall_pulse</span>
-                <span class="gpio-slot-pins mono">GPIO5 · 핀 29 + GND 핀 30</span>
+                <span class="gpio-slot-pins mono" data-slot-pins="hall_pulse">GPIO5 · 핀 29 + GND 핀 30</span>
                 <span class="gpio-slot-desc">보드 B 홀 센서 펄스 (미회전 시 실제 펄스 유무 교차 확인)</span>
               </div>
             </label>
@@ -252,7 +255,7 @@
               />
               <div class="gpio-slot-meta">
                 <span class="gpio-slot-name mono">board_a_heartbeat</span>
-                <span class="gpio-slot-pins mono">GPIO6 · 핀 31 + GND 핀 30</span>
+                <span class="gpio-slot-pins mono" data-slot-pins="board_a_heartbeat">GPIO6 · 핀 31 + GND 핀 30</span>
                 <span class="gpio-slot-desc">보드 A MCU 생존 펄스 PB0 (CAN 무응답 시 MCU 정지 여부 분리)</span>
               </div>
             </label>
@@ -264,7 +267,7 @@
               <input id="gpio-slot-i2c_sda" type="checkbox" data-gpio-slot="i2c_sda" />
               <div class="gpio-slot-meta">
                 <span class="gpio-slot-name mono">i2c_sda</span>
-                <span class="gpio-slot-pins mono">GPIO12 · 핀 32 + GND 핀 34</span>
+                <span class="gpio-slot-pins mono" data-slot-pins="i2c_sda">GPIO12 · 핀 32 + GND 핀 34</span>
                 <span class="gpio-slot-desc">보드 A BMP280 I2C SDA (온도 센서 고장 시 LOW 고착 점검)</span>
               </div>
             </label>
@@ -276,7 +279,7 @@
               <input id="gpio-slot-i2c_scl" type="checkbox" data-gpio-slot="i2c_scl" />
               <div class="gpio-slot-meta">
                 <span class="gpio-slot-name mono">i2c_scl</span>
-                <span class="gpio-slot-pins mono">GPIO13 · 핀 33 + GND 핀 34</span>
+                <span class="gpio-slot-pins mono" data-slot-pins="i2c_scl">GPIO13 · 핀 33 + GND 핀 34</span>
                 <span class="gpio-slot-desc">보드 A BMP280 I2C SCL (클록 라인 LOW 고착 점검)</span>
               </div>
             </label>
@@ -296,7 +299,7 @@
                   pwm_activity
                   <span class="pill pill-warn gpio-warn-tag">3.3V 분압 필수</span>
                 </span>
-                <span class="gpio-slot-pins mono">GPIO26 · 핀 37 + GND 핀 39</span>
+                <span class="gpio-slot-pins mono" data-slot-pins="pwm_activity">GPIO26 · 핀 37 + GND 핀 39</span>
                 <span class="gpio-slot-desc">팬 PWM 구동 신호 (5V 직결 금지 · 분압 회로 연결 후 활성화)</span>
               </div>
             </label>
@@ -308,6 +311,14 @@
               <span id="gpio-readout-pwm_activity" class="pill pill-muted mono">미측정</span>
             </div>
           </div>
+        </div>
+
+        <div id="gpio-mux-extra-wrap" class="gpio-mux-extra-wrap hidden">
+          <div class="gpio-mux-extra-header">
+            <span class="section-tag">CD74HC4067 확장 채널 (C5~C15 · 자동 전환)</span>
+            <span class="text-sm">SIG=GPIO22 (핀 15) 공유 시분할 측정 · 3.3V 신호 전용</span>
+          </div>
+          <div id="gpio-mux-extra-list" class="gpio-mux-extra-list"></div>
         </div>
       </div>
     </details>
@@ -380,6 +391,6 @@
     </details>
   </main>
 
-  <script src="/static/app.js?v=0.1.2" defer></script>
+  <script src="/static/app.js?v=0.1.3" defer></script>
 </body>
 </html>
