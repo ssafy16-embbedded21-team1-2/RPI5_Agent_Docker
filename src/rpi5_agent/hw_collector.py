@@ -69,16 +69,16 @@ def exchange_single_frame_socketcan(
     sock = None
     try:
         sock = socket.socket(af_can, socket.SOCK_RAW, can_raw)
+        sock.bind((interface,))
         can_raw_filter = getattr(socket, "CAN_RAW_FILTER", None)
         sol_can_raw = getattr(socket, "SOL_CAN_RAW", None)
         if can_raw_filter is not None and sol_can_raw is not None:
             can_filter = struct.pack(
                 "=II",
                 rx_can_id & _CAN_SFF_MASK,
-                _CAN_SFF_MASK | _CAN_EFF_FLAG | _CAN_RTR_FLAG | _CAN_ERR_FLAG,
+                _CAN_SFF_MASK | _CAN_EFF_FLAG | _CAN_RTR_FLAG,
             )
             sock.setsockopt(sol_can_raw, can_raw_filter, can_filter)
-        sock.bind((interface,))
         tx_packet = struct.pack(_CAN_FRAME_FMT, tx_can_id & _CAN_SFF_MASK, 8, tx_frame)
         sock.send(tx_packet)
 
