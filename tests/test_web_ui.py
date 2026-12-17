@@ -68,10 +68,16 @@ def test_web_ui_root_and_static_assets_are_served():
             "gpio-mux-extra-list",
             "pwm-divider-confirm",
             "gpio-preview-toggle",
+            "active-diag-panel",
+            "active-diag-target",
+            "active-diag-btn-identity_boot",
+            "active-diag-btn-can_health",
+            "active-diag-btn-fan_hw_selfcheck",
+            "active-diag-btn-all",
         ):
             assert f'id="{dom_id}"' in root_resp.text
-        assert "/static/styles.css?v=0.1.4" in root_resp.text
-        assert "/static/app.js?v=0.1.4" in root_resp.text
+        assert "/static/styles.css?v=0.1.5" in root_resp.text
+        assert "/static/app.js?v=0.1.5" in root_resp.text
 
         css_resp = client.get("/static/styles.css")
         assert css_resp.status_code == 200

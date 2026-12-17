@@ -940,4 +940,4 @@ def test_aide_failsafe_state_and_bus_off_bitmask_and_capabilities():
         caps = client.get("/capabilities").json()
         assert caps["aide_b_fault_encoding"] == "bitmask"
         root_html = client.get("/").text
-        assert "/static/app.js?v=0.1.4" in root_html
+        assert "/static/app.js?v=0.1.5" in root_html

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RPi 5 Diagnostic Console</title>
-  <link rel="stylesheet" href="/static/styles.css?v=0.1.4" />
+  <link rel="stylesheet" href="/static/styles.css?v=0.1.5" />
 </head>
 <body>
   <header class="topbar">
@@ -323,6 +323,61 @@
       </div>
     </details>
 
+    <section id="active-diag-panel" class="panel" aria-label="능동 CAN 진단">
+      <div class="panel-header">
+        <div>
+          <h2>능동 CAN 진단 (DIAG_REQ · single_frame_v1)</h2>
+          <p id="active-diag-can-meta" class="panel-sub">온디맨드 8B 단일 프레임 요청/응답 (보드 A 0x680→0x600 · 보드 B 0x681→0x640)</p>
+        </div>
+        <span id="active-diag-status-pill" class="pill pill-muted">확인 중</span>
+      </div>
+
+      <div class="active-diag-controls">
+        <div class="active-diag-target-wrap">
+          <label for="active-diag-target" class="text-sm">대상 ECU:</label>
+          <select id="active-diag-target" class="select-input">
+            <option value="board_b" selected>보드 B (0x681 → 0x640)</option>
+            <option value="board_a">보드 A (0x680 → 0x600)</option>
+          </select>
+        </div>
+        <div class="active-diag-actions">
+          <button id="active-diag-btn-identity_boot" type="button" class="btn btn-small" data-active-item="identity_boot">0x01 IDENTITY_BOOT</button>
+          <button id="active-diag-btn-can_health" type="button" class="btn btn-small" data-active-item="can_health">0x02 CAN_HEALTH</button>
+          <button id="active-diag-btn-fan_hw_selfcheck" type="button" class="btn btn-small" data-active-item="fan_hw_selfcheck">0x03 FAN_HW_SELFCHECK</button>
+          <button id="active-diag-btn-all" type="button" class="btn btn-small btn-primary">3종 전체 조회</button>
+        </div>
+      </div>
+
+      <div class="active-diag-grid">
+        <article class="active-diag-card">
+          <div class="active-diag-card-head">
+            <span class="mono">0x01 · IDENTITY_BOOT</span>
+            <span id="ad-pill-identity_boot" class="pill pill-muted">대기</span>
+          </div>
+          <div id="ad-body-identity_boot" class="active-diag-kv mono text-sm">버튼을 눌러 조회하세요.</div>
+          <p id="ad-finding-identity_boot" class="active-diag-finding text-sm">-</p>
+        </article>
+
+        <article class="active-diag-card">
+          <div class="active-diag-card-head">
+            <span class="mono">0x02 · CAN_HEALTH</span>
+            <span id="ad-pill-can_health" class="pill pill-muted">대기</span>
+          </div>
+          <div id="ad-body-can_health" class="active-diag-kv mono text-sm">버튼을 눌러 조회하세요.</div>
+          <p id="ad-finding-can_health" class="active-diag-finding text-sm">-</p>
+        </article>
+
+        <article class="active-diag-card">
+          <div class="active-diag-card-head">
+            <span class="mono">0x03 · FAN_HW_SELFCHECK</span>
+            <span id="ad-pill-fan_hw_selfcheck" class="pill pill-muted">대기</span>
+          </div>
+          <div id="ad-body-fan_hw_selfcheck" class="active-diag-kv mono text-sm">버튼을 눌러 조회하세요.</div>
+          <p id="ad-finding-fan_hw_selfcheck" class="active-diag-finding text-sm">-</p>
+        </article>
+      </div>
+    </section>
+
     <section class="split-grid" aria-label="판정 및 AI 설명">
       <article class="panel">
         <div class="panel-header">
@@ -391,6 +446,6 @@
     </details>
   </main>
 
-  <script src="/static/app.js?v=0.1.4" defer></script>
+  <script src="/static/app.js?v=0.1.5" defer></script>
 </body>
 </html>

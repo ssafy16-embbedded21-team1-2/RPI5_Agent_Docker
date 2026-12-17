@@ -165,6 +165,10 @@
     profile: "product",
     llmEnabled: false,
     bFaultEncoding: "code",
+    activeDiagEnabled: false,
+    activeDiagProtocol: "single_frame_v1",
+    activeDiagCanIds: null,
+    activeDiagInFlight: false,
     benchGpioAvailable: false,
     benchGpioBackend: "direct",
     benchGpioSupportedSlots: [...GPIO_DIRECT_SLOT_NAMES],
@@ -997,7 +1001,7 @@
   }
 
   async function executeDiagnose({ useLlm = false, silentPoll = false } = {}) {
-    if (state.requestInFlight) return;
+    if (state.requestInFlight || state.activeDiagInFlight) return;
     state.requestInFlight = true;
     if (!silentPoll) setButtonsBusy(true);
 
@@ -1043,6 +1047,161 @@
     } finally {
       state.requestInFlight = false;
       if (!silentPoll) setButtonsBusy(false);
+    }
+  }
+
+  const ACTIVE_DIAG_ITEMS = ["identity_boot", "can_health", "fan_hw_selfcheck"];
+
+  function setActiveDiagBusy(busy) {
+    const canRun =
+      state.mode === "live" &&
+      state.activeDiagEnabled &&
+      state.activeDiagProtocol === "single_frame_v1";
+    const disabled = busy || !canRun;
+    if ($("active-diag-target")) $("active-diag-target").disabled = disabled;
+    if ($("active-diag-btn-all")) $("active-diag-btn-all").disabled = disabled;
+    document.querySelectorAll("[data-active-item]").forEach((btn) => {
+      btn.disabled = disabled;
+    });
+  }
+
+  function formatActiveDiagRows(item, data) {
+    if (!data || Object.keys(data).length === 0) return [];
+    const hexByte = (v) =>
+      typeof v === "number" ? `0x${v.toString(16).toUpperCase().padStart(2, "0")}` : "-";
+    if (item === "identity_boot") {
+      const fw =
+        typeof data.fw_build_tag === "number"
+          ? `${data.fw_build_tag} (0x${data.fw_build_tag.toString(16).toUpperCase().padStart(4, "0")})`
+          : "-";
+      return [
+        ["boot_counter", data.boot_counter ?? "-"],
+        ["reset_reason", hexByte(data.reset_reason_flags)],
+        ["fw_build_tag", fw],
+        ["capabilities", hexByte(data.capabilities)],
+      ];
+    }
+    if (item === "can_health") {
+      return [
+        ["TEC / REC", `${data.tec ?? "-"} / ${data.rec ?? "-"}`],
+        ["lec_last", data.lec_last ?? "-"],
+        ["tx_err_cnt_sat", data.tx_err_cnt_sat ?? "-"],
+        ["last_cmd_age", typeof data.last_cmd_age_ms === "number" ? `${data.last_cmd_age_ms} ms` : "-"],
+      ];
+    }
+    return [
+      ["diag_result", data.diag_result ?? "-"],
+      ["target_duty", data.target_rpm_or_duty ?? "-"],
+      ["measured_rpm", typeof data.measured_rpm === "number" ? `${data.measured_rpm.toLocaleString()} RPM` : "-"],
+      [
+        "hall / driver",
+        `${data.hall_pulse_ok === true ? "OK" : data.hall_pulse_ok === false ? "NO" : "-"} / ${data.driver_enable === true ? "ON" : data.driver_enable === false ? "OFF" : "-"}`,
+      ],
+    ];
+  }
+
+  function renderActiveDiagResult(item, resp) {
+    const pill = $(`ad-pill-${item}`);
+    const body = $(`ad-body-${item}`);
+    const findingEl = $(`ad-finding-${item}`);
+    if (!pill || !body || !findingEl) return;
+
+    const tr = resp && resp.tool_result ? resp.tool_result : {};
+    const firstFinding =
+      resp && Array.isArray(resp.findings) && resp.findings.length > 0 ? resp.findings[0] : null;
+
+    let tone = "muted";
+    let label = tr.status || "error";
+    if (tr.status === "ok") {
+      if (firstFinding && firstFinding.severity === "error") {
+        tone = "err";
+      } else if (firstFinding && firstFinding.severity === "warning") {
+        tone = "warn";
+      } else if (tr.data && tr.data.diag_result === "fault") {
+        tone = "warn";
+      } else {
+        tone = "ok";
+      }
+      label = tr.data && tr.data.diag_result === "fault" ? "FAULT" : "OK";
+    } else if (tr.status === "timeout") {
+      tone = "warn";
+      label = "TIMEOUT";
+    } else if (tr.status === "unsupported") {
+      tone = "muted";
+      label = "UNSUPPORTED";
+    } else {
+      tone = "err";
+      label = (tr.status || "ERR").toUpperCase();
+    }
+
+    pill.className = `pill pill-${tone}`;
+    pill.textContent = label;
+
+    const rows = formatActiveDiagRows(item, tr.data);
+    body.replaceChildren();
+    if (rows.length > 0) {
+      for (const [k, v] of rows) {
+        const row = el("div", "active-diag-kv-row");
+        row.appendChild(el("span", "", k));
+        row.appendChild(el("span", "active-diag-kv-val", v));
+        body.appendChild(row);
+      }
+    } else {
+      const errCode = tr.error && tr.error.code ? tr.error.code : tr.status || "응답 없음";
+      body.textContent = `상태: ${errCode}`;
+    }
+
+    findingEl.textContent = firstFinding
+      ? `[${firstFinding.code}] ${firstFinding.message}`
+      : `조회 시각: ${formatTime()}`;
+  }
+
+  async function queryOneActiveDiagItem(item, target) {
+    const resp = await fetchJson("/diag/active", {
+      method: "POST",
+      body: JSON.stringify({ target, diag_item: item }),
+    });
+    renderActiveDiagResult(item, resp);
+    const firstFinding =
+      resp.findings && resp.findings.length > 0 ? resp.findings[0] : null;
+    const evLevel =
+      firstFinding && firstFinding.severity === "error"
+        ? "error"
+        : firstFinding && firstFinding.severity === "warning"
+          ? "warning"
+          : resp.tool_result && resp.tool_result.status !== "ok"
+            ? "warning"
+            : "info";
+    const summary = firstFinding
+      ? `${firstFinding.code} (${firstFinding.message})`
+      : `${resp.tool_result ? resp.tool_result.status : "done"}`;
+    pushEvent(evLevel, `능동 진단 [${target}/${item}]: ${summary}`);
+  }
+
+  async function runActiveDiag(items) {
+    if (state.requestInFlight || state.activeDiagInFlight) {
+      setAlert("다른 진단 요청이 진행 중입니다. 잠시 후 다시 시도하세요.");
+      return;
+    }
+    const target = $("active-diag-target") ? $("active-diag-target").value : "board_b";
+    state.activeDiagInFlight = true;
+    setActiveDiagBusy(true);
+    try {
+      setAlert("");
+      for (const item of items) {
+        const pill = $(`ad-pill-${item}`);
+        if (pill) {
+          pill.className = "pill pill-muted";
+          pill.textContent = "조회 중";
+        }
+        await queryOneActiveDiagItem(item, target);
+      }
+    } catch (err) {
+      setAlert(`능동 진단 오류: ${err.message}`);
+      pushEvent("error", `능동 진단 실패: ${err.message}`);
+    } finally {
+      state.activeDiagInFlight = false;
+      setActiveDiagBusy(false);
     }
   }
 
@@ -1173,6 +1332,9 @@
       state.profile = caps.diagnostic_profile || "product";
       state.llmEnabled = Boolean(health.llm_enabled);
       state.bFaultEncoding = caps.aide_b_fault_encoding || "code";
+      state.activeDiagEnabled = Boolean(caps.active_diag_enabled);
+      state.activeDiagProtocol = caps.active_diag_protocol || "single_frame_v1";
+      state.activeDiagCanIds = caps.active_diag_can_ids || null;
       state.benchGpioAvailable = Boolean(caps.bench_gpio_available);
       state.benchGpioBackend = caps.bench_gpio_backend || "direct";
       state.benchGpioSupportedSlots =
@@ -1241,6 +1403,41 @@
       $("ai-analyze-btn").disabled = !state.llmEnabled;
       if (!state.llmEnabled) {
         $("ai-status-pill").textContent = "LLM 비활성 (LLM_ENABLED=false)";
+      }
+
+      if ($("active-diag-can-meta") && state.activeDiagCanIds) {
+        const aIds = state.activeDiagCanIds.board_a || { tx: "0x680", rx: "0x600" };
+        const bIds = state.activeDiagCanIds.board_b || { tx: "0x681", rx: "0x640" };
+        $("active-diag-can-meta").textContent =
+          `온디맨드 8B 단일 프레임 (${state.activeDiagProtocol}) · 보드 A ${aIds.tx}→${aIds.rx} · 보드 B ${bIds.tx}→${bIds.rx}`;
+        const sel = $("active-diag-target");
+        if (sel && sel.options.length >= 2) {
+          sel.options[0].textContent = `보드 B (${bIds.tx} → ${bIds.rx})`;
+          sel.options[1].textContent = `보드 A (${aIds.tx} → ${aIds.rx})`;
+        }
+      }
+      if ($("active-diag-status-pill")) {
+        const adPill = $("active-diag-status-pill");
+        if (state.mode !== "live") {
+          adPill.className = "pill pill-muted";
+          adPill.textContent = "fixture 모드 비활성";
+        } else if (!state.activeDiagEnabled) {
+          adPill.className = "pill pill-muted";
+          adPill.textContent = "비활성 (ACTIVE_DIAG_ENABLED=false)";
+        } else if (state.activeDiagProtocol !== "single_frame_v1") {
+          adPill.className = "pill pill-warn";
+          adPill.textContent = `미지원 (${state.activeDiagProtocol})`;
+        } else {
+          adPill.className = "pill pill-ok";
+          adPill.textContent = "활성 · single_frame_v1";
+        }
+      }
+      setActiveDiagBusy(false);
+      document.querySelectorAll("[data-active-item]").forEach((btn) => {
+        btn.addEventListener("click", () => runActiveDiag([btn.dataset.activeItem]));
+      });
+      if ($("active-diag-btn-all")) {
+        $("active-diag-btn-all").addEventListener("click", () => runActiveDiag(ACTIVE_DIAG_ITEMS));
       }
 
       pushEvent("info", `콘솔 연결 완료 — 모드: ${state.mode} (${state.specId})`);
