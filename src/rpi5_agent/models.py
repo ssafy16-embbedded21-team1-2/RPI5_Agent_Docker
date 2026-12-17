@@ -205,3 +205,19 @@ class Diagnosis(BaseModel):
     explanation: ModelExplanation | None = None
     llm_metadata: LLMMetadata | None = None
     llm_routing: LLMRouting | None = None
+
+
+class ActiveDiagQueryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    target: Literal["board_a", "board_b"]
+    diag_item: Literal["identity_boot", "can_health", "fan_hw_selfcheck", 1, 2, 3]
+
+
+class ActiveDiagQueryResponse(BaseModel):
+    spec_id: str
+    protocol: str
+    target: str
+    diag_item: str
+    tool_result: ToolResult
+    findings: list[Finding]

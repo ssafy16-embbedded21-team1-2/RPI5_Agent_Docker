@@ -7,9 +7,12 @@ and ``DisabledActiveDiagTransport`` fails closed without touching any hardware.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from enum import IntEnum
 from typing import Any, Literal, Protocol
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -627,6 +630,102 @@ class LoopbackActiveDiagTransport:
         return self._responses.get(
             (tx_can_id, frames[0]),
             TransportExchange(status="timeout", error=ToolError(code="active_diag_timeout")),
+        )
+
+
+class HttpCollectorActiveDiagTransport:
+    """HTTP client transport calling the host collector's gated POST /diag/query endpoint."""
+
+    def __init__(
+        self,
+        *,
+        base_url: str = "http://127.0.0.1:8090",
+        spec: ActiveDiagSpecification = ACTIVE_DIAG_SPECIFICATION,
+        timeout_seconds: float = 3.0,
+    ) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.spec = spec
+        self.timeout_seconds = timeout_seconds
+
+    def _resolve_target(self, tx_can_id: str, rx_can_id: str) -> str | None:
+        if (tx_can_id, rx_can_id) == (self.spec.board_a_tx_can_id, self.spec.board_a_rx_can_id):
+            return "board_a"
+        if (tx_can_id, rx_can_id) == (self.spec.board_b_tx_can_id, self.spec.board_b_rx_can_id):
+            return "board_b"
+        return None
+
+    def exchange_frames(
+        self,
+        *,
+        tx_can_id: str,
+        rx_can_id: str,
+        frames: list[bytes],
+        timeout_ms: float,
+    ) -> TransportExchange:
+        del timeout_ms  # Host collector enforces spec.timeout_ms directly.
+        if len(frames) != 1 or len(frames[0]) != 8:
+            return TransportExchange(
+                status="error",
+                error=ToolError(code="invalid_single_frame_tx"),
+            )
+        target = self._resolve_target(tx_can_id, rx_can_id)
+        if target is None:
+            return TransportExchange(
+                status="error",
+                error=ToolError(code="unknown_diag_target", reason="denied"),
+            )
+        body = json.dumps({"target": target, "diag_item": int(frames[0][0])}).encode("utf-8")
+        req = Request(
+            f"{self.base_url}/diag/query",
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urlopen(req, timeout=self.timeout_seconds) as response:
+                raw = response.read().decode("utf-8")
+            payload = json.loads(raw)
+            if not isinstance(payload, dict):
+                raise ValueError("Collector response must be a JSON object")
+        except TimeoutError:
+            return TransportExchange(status="timeout", error=ToolError(code="active_diag_timeout"))
+        except (HTTPError, URLError, OSError, UnicodeDecodeError, ValueError) as exc:
+            if isinstance(exc, URLError) and isinstance(exc.reason, TimeoutError):
+                return TransportExchange(
+                    status="timeout",
+                    error=ToolError(code="active_diag_timeout"),
+                )
+            return TransportExchange(
+                status="unavailable",
+                error=ToolError(code="collector_unreachable"),
+            )
+
+        status = payload.get("status")
+        if status == "ok":
+            response_hex = payload.get("response_hex")
+            if not isinstance(response_hex, str):
+                return TransportExchange(
+                    status="error",
+                    error=ToolError(code="invalid_diag_response_hex"),
+                )
+            try:
+                rx_bytes = bytes.fromhex(response_hex)
+            except ValueError:
+                return TransportExchange(
+                    status="error",
+                    error=ToolError(code="invalid_diag_response_hex"),
+                )
+            if len(rx_bytes) != 8:
+                return TransportExchange(
+                    status="error",
+                    error=ToolError(code="invalid_diag_response_length"),
+                )
+            return TransportExchange(status="ok", frames=[rx_bytes])
+        if status == "timeout":
+            return TransportExchange(status="timeout", error=ToolError(code="active_diag_timeout"))
+        return TransportExchange(
+            status="unavailable",
+            error=ToolError(code="active_diag_transport_error"),
         )
 
 

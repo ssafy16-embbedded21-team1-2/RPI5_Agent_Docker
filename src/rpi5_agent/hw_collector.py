@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import socket
+import struct
 import subprocess
 import threading
 import time
@@ -15,8 +17,95 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import parse_qs, urlsplit
+
+if TYPE_CHECKING:
+    from rpi5_agent.specification import ActiveDiagSpecification
+
+ACTIVE_DIAG_ITEMS: dict[int, str] = {
+    0x01: "identity_boot",
+    0x02: "can_health",
+    0x03: "fan_hw_selfcheck",
+}
+_CAN_FRAME_FMT = "=IB3x8s"
+_CAN_FRAME_SIZE = struct.calcsize(_CAN_FRAME_FMT)
+_CAN_SFF_MASK = 0x000007FF
+_CAN_EFF_FLAG = 0x80000000
+_CAN_RTR_FLAG = 0x40000000
+_CAN_ERR_FLAG = 0x20000000
+
+
+@dataclass(frozen=True)
+class CollectorActiveDiagConfig:
+    """Stdlib-only active diagnostic config mirroring ActiveDiagSpecification."""
+
+    enabled: bool = False
+    protocol: Literal["single_frame_v1", "uds_isotp"] = "single_frame_v1"
+    board_a_tx_can_id: str = "0x680"
+    board_a_rx_can_id: str = "0x600"
+    board_b_tx_can_id: str = "0x681"
+    board_b_rx_can_id: str = "0x640"
+    padding_byte: Literal[0, 0xCC] = 0x00
+    timeout_ms: float = 300.0
+
+
+def exchange_single_frame_socketcan(
+    interface: str,
+    *,
+    tx_can_id: int,
+    rx_can_id: int,
+    tx_frame: bytes,
+    timeout_ms: float = 300.0,
+) -> dict[str, Any]:
+    """Send one validated 8B DIAG_REQ frame and wait for the matching 8B DIAG_RESP."""
+    if len(tx_frame) != 8 or not (0 <= tx_can_id <= 0x7FF) or not (0 <= rx_can_id <= 0x7FF):
+        return {"status": "unavailable", "error": "invalid_diag_frame"}
+    af_can = getattr(socket, "AF_CAN", None)
+    can_raw = getattr(socket, "CAN_RAW", None)
+    if af_can is None or can_raw is None:
+        return {"status": "unavailable", "error": "socketcan_unavailable"}
+
+    sock = None
+    try:
+        sock = socket.socket(af_can, socket.SOCK_RAW, can_raw)
+        can_raw_filter = getattr(socket, "CAN_RAW_FILTER", None)
+        sol_can_raw = getattr(socket, "SOL_CAN_RAW", None)
+        if can_raw_filter is not None and sol_can_raw is not None:
+            can_filter = struct.pack(
+                "=II",
+                rx_can_id & _CAN_SFF_MASK,
+                _CAN_SFF_MASK | _CAN_EFF_FLAG | _CAN_RTR_FLAG | _CAN_ERR_FLAG,
+            )
+            sock.setsockopt(sol_can_raw, can_raw_filter, can_filter)
+        sock.bind((interface,))
+        tx_packet = struct.pack(_CAN_FRAME_FMT, tx_can_id & _CAN_SFF_MASK, 8, tx_frame)
+        sock.send(tx_packet)
+
+        deadline = time.monotonic() + max(0.05, float(timeout_ms) / 1000.0)
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return {"status": "timeout", "error": "active_diag_timeout"}
+            sock.settimeout(remaining)
+            try:
+                raw = sock.recv(_CAN_FRAME_SIZE)
+            except TimeoutError:
+                return {"status": "timeout", "error": "active_diag_timeout"}
+            if len(raw) != _CAN_FRAME_SIZE:
+                continue
+            raw_id, dlc, data = struct.unpack(_CAN_FRAME_FMT, raw)
+            if raw_id & (_CAN_EFF_FLAG | _CAN_RTR_FLAG | _CAN_ERR_FLAG):
+                continue
+            if (raw_id & _CAN_SFF_MASK) != rx_can_id or dlc != 8:
+                continue
+            return {"status": "ok", "response_hex": data.hex()}
+    except OSError:
+        return {"status": "unavailable", "error": "socketcan_io_error"}
+    finally:
+        if sock is not None:
+            sock.close()
+
 
 DEFAULT_UART_DEVICE_BY_ID = (
     "/dev/serial/by-id/usb-STMicroelectronics_STM32_STLink_066CFF535551836687112626-if02"
@@ -949,8 +1038,10 @@ def create_collector_http_server(
     port_probe: Callable[[], bool] | None = None,
     gpio_reader: Callable[[tuple[str, ...], int], dict[str, Any]] | None = None,
     gpio_backend: GpioProbeBackend = "direct",
+    active_diag_spec: ActiveDiagSpecification | CollectorActiveDiagConfig | None = None,
+    active_diag_exchanger: Callable[..., dict[str, Any]] | None = None,
 ) -> ThreadingHTTPServer:
-    """Create the strictly read-only host HTTP snapshot server."""
+    """Create the host HTTP snapshot server (with optional gated active CAN query)."""
     read_adapter = adapter_reader if adapter_reader is not None else read_ip_link_can_state
     check_port = (
         port_probe if port_probe is not None else (lambda: os.path.exists(uart_device_path))
@@ -963,6 +1054,12 @@ def create_collector_http_server(
         read_gpio = read_gpio_probe_slots_cd74hc4067
     else:
         read_gpio = read_gpio_probe_slots
+    active_diag_enabled = bool(active_diag_spec is not None and active_diag_spec.enabled)
+    exchange_diag = (
+        active_diag_exchanger
+        if active_diag_exchanger is not None
+        else exchange_single_frame_socketcan
+    )
 
     class CollectorHandler(BaseHTTPRequestHandler):
         def _send_json(self, status: int, body: dict[str, Any]) -> None:
@@ -987,7 +1084,8 @@ def create_collector_http_server(
                     HTTPStatus.OK,
                     {
                         "status": "ok",
-                        "read_only": True,
+                        "read_only": not active_diag_enabled,
+                        "active_diag_enabled": active_diag_enabled,
                         "can_interface": can_interface,
                         "can_present": can_present,
                         "can_state": adapter.get("can_state") if adapter else None,
@@ -1104,7 +1202,75 @@ def create_collector_http_server(
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
 
         def do_POST(self) -> None:
-            self._send_json(HTTPStatus.METHOD_NOT_ALLOWED, {"error": "read_only_collector"})
+            parsed = urlsplit(self.path)
+            if not active_diag_enabled or parsed.path != "/diag/query":
+                self._send_json(HTTPStatus.METHOD_NOT_ALLOWED, {"error": "read_only_collector"})
+                return
+            assert active_diag_spec is not None
+            if active_diag_spec.protocol != "single_frame_v1":
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST, {"error": "unsupported_active_diag_protocol"}
+                )
+                return
+
+            try:
+                content_len = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_content_length"})
+                return
+            if content_len <= 0 or content_len > 4096:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_content_length"})
+                return
+            try:
+                payload = json.loads(self.rfile.read(content_len).decode("utf-8"))
+            except (OSError, UnicodeDecodeError, ValueError):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_json"})
+                return
+            if not isinstance(payload, dict) or set(payload.keys()) != {"target", "diag_item"}:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_diag_query_payload"})
+                return
+
+            target = payload.get("target")
+            diag_item = payload.get("diag_item")
+            if target not in {"board_a", "board_b"}:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "unknown_diag_target"})
+                return
+            if (
+                not isinstance(diag_item, int)
+                or isinstance(diag_item, bool)
+                or diag_item not in ACTIVE_DIAG_ITEMS
+            ):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "unknown_diag_item"})
+                return
+
+            if target == "board_a":
+                tx_id = int(active_diag_spec.board_a_tx_can_id, 16)
+                rx_id = int(active_diag_spec.board_a_rx_can_id, 16)
+            else:
+                tx_id = int(active_diag_spec.board_b_tx_can_id, 16)
+                rx_id = int(active_diag_spec.board_b_rx_can_id, 16)
+
+            pad = int(active_diag_spec.padding_byte)
+            tx_frame = bytes([diag_item] + [pad] * 7)
+            result = exchange_diag(
+                can_interface,
+                tx_can_id=tx_id,
+                rx_can_id=rx_id,
+                tx_frame=tx_frame,
+                timeout_ms=float(active_diag_spec.timeout_ms),
+            )
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "status": result.get("status", "unavailable"),
+                    "target": target,
+                    "diag_item": diag_item,
+                    "tx_can_id": f"0x{tx_id:03X}",
+                    "rx_can_id": f"0x{rx_id:03X}",
+                    "response_hex": result.get("response_hex"),
+                    "error": result.get("error"),
+                },
+            )
 
         def do_PUT(self) -> None:
             self._send_json(HTTPStatus.METHOD_NOT_ALLOWED, {"error": "read_only_collector"})

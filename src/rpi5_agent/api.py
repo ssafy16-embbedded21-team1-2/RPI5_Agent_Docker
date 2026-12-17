@@ -6,10 +6,18 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from rpi5_agent.config import Settings, build_live_specification
+from rpi5_agent.active_diag import (
+    ActiveDiagClient,
+    HttpCollectorActiveDiagTransport,
+    SingleFrameDiagItem,
+    assess_active_diag,
+)
+from rpi5_agent.config import Settings, build_active_diag_specification, build_live_specification
 from rpi5_agent.hw_collector import valid_gpio_probe_slots
 from rpi5_agent.llm import RoutedSummarizer
 from rpi5_agent.models import (
+    ActiveDiagQueryRequest,
+    ActiveDiagQueryResponse,
     DiagnoseRequest,
     Diagnosis,
     DiagnosticProfile,
@@ -55,6 +63,7 @@ def create_app(
             model = RoutedSummarizer(config)
         app.state.settings = config
         app.state.provider = effective_provider
+        app.state.active_diag_spec = build_active_diag_specification(config)
         app.state.mode = getattr(effective_provider, "mode", "fixture")
         app.state.workflow = build_workflow(
             model, provider=effective_provider, profile=config.diagnostic_profile
@@ -87,6 +96,7 @@ def create_app(
         profile = app.state.settings.diagnostic_profile
         is_live = app.state.mode == "live"
         live_spec = getattr(app.state.provider, "specification", HW_TEST_SPECIFICATION)
+        active_spec = app.state.active_diag_spec
         return {
             "mode": app.state.mode,
             "diagnostic_profile": profile,
@@ -97,6 +107,19 @@ def create_app(
             "assessment_specification_id": (live_spec.id if is_live else FIXTURE_SPECIFICATION.id),
             "fixture_verification": app.state.provider is None,
             "aide_b_fault_encoding": app.state.settings.aide_b_fault_encoding,
+            "active_diag_enabled": active_spec.enabled,
+            "active_diag_protocol": active_spec.protocol,
+            "active_diag_items": ["identity_boot", "can_health", "fan_hw_selfcheck"],
+            "active_diag_can_ids": {
+                "board_a": {
+                    "tx": active_spec.board_a_tx_can_id,
+                    "rx": active_spec.board_a_rx_can_id,
+                },
+                "board_b": {
+                    "tx": active_spec.board_b_tx_can_id,
+                    "rx": active_spec.board_b_rx_can_id,
+                },
+            },
             "bench_gpio_available": profile == DiagnosticProfile.BENCH and is_live,
             "bench_gpio_backend": app.state.settings.bench_gpio_backend,
             "bench_gpio_supported_slots": list(
@@ -180,6 +203,58 @@ def create_app(
     @app.post("/diagnose", response_model=Diagnosis)
     def diagnose(request: DiagnoseRequest) -> Diagnosis:
         return run_diagnosis(request)
+
+    @app.post("/diag/active", response_model=ActiveDiagQueryResponse)
+    def diag_active(request: ActiveDiagQueryRequest) -> ActiveDiagQueryResponse:
+        active_spec = app.state.active_diag_spec
+        if not active_spec.enabled:
+            raise HTTPException(
+                status_code=409,
+                detail="Set ACTIVE_DIAG_ENABLED=true to enable active CAN queries",
+            )
+        if app.state.mode != "live":
+            raise HTTPException(
+                status_code=409,
+                detail="Set EVIDENCE_PROVIDER=http_collector for active CAN queries",
+            )
+        if active_spec.protocol != "single_frame_v1":
+            raise HTTPException(
+                status_code=409,
+                detail="POST /diag/active currently requires ACTIVE_DIAG_PROTOCOL=single_frame_v1",
+            )
+        item_map: dict[str | int, SingleFrameDiagItem] = {
+            "identity_boot": SingleFrameDiagItem.IDENTITY_BOOT,
+            1: SingleFrameDiagItem.IDENTITY_BOOT,
+            "can_health": SingleFrameDiagItem.CAN_HEALTH,
+            2: SingleFrameDiagItem.CAN_HEALTH,
+            "fan_hw_selfcheck": SingleFrameDiagItem.FAN_HW_SELFCHECK,
+            3: SingleFrameDiagItem.FAN_HW_SELFCHECK,
+        }
+        item = item_map[request.diag_item]
+        if not app.state.diagnosis_slot.acquire(blocking=False):
+            raise HTTPException(status_code=429, detail="A diagnosis is already running")
+        try:
+            transport = HttpCollectorActiveDiagTransport(
+                base_url=app.state.settings.collector_base_url,
+                spec=active_spec,
+                timeout_seconds=max(
+                    app.state.settings.collector_timeout_seconds,
+                    (active_spec.timeout_ms / 1000.0) + 1.0,
+                ),
+            )
+            client = ActiveDiagClient(spec=active_spec, transport=transport)
+            tool_result = client.query_single_frame(request.target, item)
+            findings = assess_active_diag([tool_result], spec=active_spec)
+            return ActiveDiagQueryResponse(
+                spec_id=active_spec.id,
+                protocol=active_spec.protocol,
+                target=request.target,
+                diag_item=item.name.lower(),
+                tool_result=tool_result,
+                findings=findings,
+            )
+        finally:
+            app.state.diagnosis_slot.release()
 
     @app.post("/verify", response_model=FixtureVerification)
     def verify(request: DiagnoseRequest) -> FixtureVerification:

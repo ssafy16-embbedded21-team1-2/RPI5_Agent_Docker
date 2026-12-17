@@ -1,4 +1,10 @@
+import json
+from threading import Thread
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
 import pytest
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from rpi5_agent.active_diag import (
@@ -24,8 +30,15 @@ from rpi5_agent.active_diag import (
     ensure_no_fault_injection,
     ensure_read_only_uds_request,
 )
+from rpi5_agent.api import create_app
 from rpi5_agent.config import Settings, build_active_diag_specification
 from rpi5_agent.evidence_summary import build_model_payload
+from rpi5_agent.hw_collector import (
+    CanCollectorBuffer,
+    CollectorActiveDiagConfig,
+    UartCollectorBuffer,
+    create_collector_http_server,
+)
 from rpi5_agent.models import ToolError, ToolResult
 from rpi5_agent.specification import (
     ACTIVE_DIAG_SPECIFICATION,
@@ -345,3 +358,221 @@ def test_client_disabled_loopback_uds_and_assessment_integration() -> None:
     assert DisabledActiveDiagTransport().exchange_frames(
         tx_can_id="0x680", rx_can_id="0x600", frames=[b"\x01" * 8], timeout_ms=300
     ).error == ToolError(code="active_diag_disabled", reason="profile_disabled")
+
+
+def _post_json(url: str, body: dict) -> tuple[int, dict]:
+    req = Request(
+        url,
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urlopen(req, timeout=3.0) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8"))
+    except HTTPError as exc:
+        return exc.code, json.loads(exc.read().decode("utf-8"))
+
+
+def test_collector_diag_query_gate_and_single_frame_exchange() -> None:
+    # Default read-only collector rejects POST /diag/query with 405.
+    ro_server = create_collector_http_server(
+        "127.0.0.1",
+        0,
+        can_buffer=CanCollectorBuffer(),
+        uart_buffer=UartCollectorBuffer(discard_initial_partial=False),
+        adapter_reader=lambda _iface: {"operstate": "UP", "can_state": "ERROR-ACTIVE"},
+        port_probe=lambda: False,
+    )
+    ro_thread = Thread(target=ro_server.serve_forever, daemon=True)
+    ro_thread.start()
+    try:
+        ro_url = f"http://127.0.0.1:{ro_server.server_port}"
+        with urlopen(f"{ro_url}/health", timeout=2.0) as resp:
+            ro_health = json.loads(resp.read().decode("utf-8"))
+        assert ro_health["read_only"] is True
+        assert ro_health["active_diag_enabled"] is False
+
+        status, body = _post_json(f"{ro_url}/diag/query", {"target": "board_b", "diag_item": 1})
+        assert status == 405
+        assert body == {"error": "read_only_collector"}
+    finally:
+        ro_server.shutdown()
+        ro_server.server_close()
+        ro_thread.join(timeout=2)
+
+    # Enabled restricted collector bridge validates inputs and swaps 8B frames.
+    captured_calls: list[tuple[str, int, int, bytes, float]] = []
+
+    def fake_exchanger(
+        iface: str, *, tx_can_id: int, rx_can_id: int, tx_frame: bytes, timeout_ms: float
+    ) -> dict:
+        captured_calls.append((iface, tx_can_id, rx_can_id, tx_frame, timeout_ms))
+        if tx_can_id == 0x681 and tx_frame[0] == 1:
+            return {"status": "ok", "response_hex": "0100070004320403"}
+        if tx_can_id == 0x680 and tx_frame[0] == 2:
+            return {"status": "timeout", "error": "active_diag_timeout"}
+        return {"status": "unavailable", "error": "unexpected_test_call"}
+
+    rw_server = create_collector_http_server(
+        "127.0.0.1",
+        0,
+        can_buffer=CanCollectorBuffer(),
+        uart_buffer=UartCollectorBuffer(discard_initial_partial=False),
+        adapter_reader=lambda _iface: {"operstate": "UP", "can_state": "ERROR-ACTIVE"},
+        port_probe=lambda: False,
+        active_diag_spec=CollectorActiveDiagConfig(enabled=True),
+        active_diag_exchanger=fake_exchanger,
+    )
+    rw_thread = Thread(target=rw_server.serve_forever, daemon=True)
+    rw_thread.start()
+    try:
+        rw_url = f"http://127.0.0.1:{rw_server.server_port}"
+        with urlopen(f"{rw_url}/health", timeout=2.0) as resp:
+            rw_health = json.loads(resp.read().decode("utf-8"))
+        assert rw_health["read_only"] is False
+        assert rw_health["active_diag_enabled"] is True
+
+        # Reject bad target, bad diag_item, extra keys, and non-matching path.
+        st_bad_target, _ = _post_json(f"{rw_url}/diag/query", {"target": "board_c", "diag_item": 1})
+        assert st_bad_target == 400
+        st_bad_item, _ = _post_json(f"{rw_url}/diag/query", {"target": "board_b", "diag_item": 99})
+        assert st_bad_item == 400
+        st_extra_key, _ = _post_json(
+            f"{rw_url}/diag/query", {"target": "board_b", "diag_item": 1, "raw": "ff"}
+        )
+        assert st_extra_key == 400
+        st_other_path, _ = _post_json(f"{rw_url}/diag/raw", {"target": "board_b", "diag_item": 1})
+        assert st_other_path == 405
+
+        st_ok, body_ok = _post_json(f"{rw_url}/diag/query", {"target": "board_b", "diag_item": 1})
+        assert st_ok == 200
+        assert body_ok["status"] == "ok"
+        assert body_ok["tx_can_id"] == "0x681"
+        assert body_ok["rx_can_id"] == "0x640"
+        assert body_ok["response_hex"] == "0100070004320403"
+
+        st_to, body_to = _post_json(f"{rw_url}/diag/query", {"target": "board_a", "diag_item": 2})
+        assert st_to == 200
+        assert body_to["status"] == "timeout"
+        assert body_to["tx_can_id"] == "0x680"
+        assert body_to["rx_can_id"] == "0x600"
+
+        assert captured_calls == [
+            ("can0", 0x681, 0x640, encode_single_frame_request(1, padding_byte=0x00), 300.0),
+            ("can0", 0x680, 0x600, encode_single_frame_request(2, padding_byte=0x00), 300.0),
+        ]
+    finally:
+        rw_server.shutdown()
+        rw_server.server_close()
+        rw_thread.join(timeout=2)
+
+
+def test_api_diag_active_and_capabilities_single_frame_v1() -> None:
+    disabled_app = create_app(
+        Settings(
+            _env_file=None,
+            evidence_provider="fixture",
+            live_specification="aide_ecu",
+            active_diag_enabled=False,
+        )
+    )
+    with TestClient(disabled_app) as client:
+        caps = client.get("/capabilities").json()
+        assert caps["active_diag_enabled"] is False
+        assert caps["active_diag_protocol"] == "single_frame_v1"
+        assert caps["active_diag_items"] == ["identity_boot", "can_health", "fan_hw_selfcheck"]
+        assert caps["active_diag_can_ids"] == {
+            "board_a": {"tx": "0x680", "rx": "0x600"},
+            "board_b": {"tx": "0x681", "rx": "0x640"},
+        }
+        disabled_resp = client.post(
+            "/diag/active", json={"target": "board_b", "diag_item": "identity_boot"}
+        )
+        assert disabled_resp.status_code == 409
+
+    def api_exchanger(
+        iface: str, *, tx_can_id: int, rx_can_id: int, tx_frame: bytes, timeout_ms: float
+    ) -> dict:
+        del iface, rx_can_id, timeout_ms
+        item = tx_frame[0]
+        if tx_can_id == 0x681 and item == 1:
+            # boot_counter=12 (0x000C LE), reset_reason_flags=0x04, build_tag=0x0201 LE, caps=0x07
+            return {"status": "ok", "response_hex": "01000C0004010207"}
+        if tx_can_id == 0x681 and item == 2:
+            # tec=128 (>=96 degraded), rec=4, lec_last=3, tx_err_cnt_sat=0, last_cmd_age=45 (450ms)
+            return {"status": "ok", "response_hex": "0200800403002D00"}
+        if tx_can_id == 0x681 and item == 3:
+            # FAULT, target=70 (0x0046 LE), measured=0, hall_pulse_ok=0, driver_enable=1
+            return {"status": "ok", "response_hex": "0301460000000001"}
+        return {"status": "timeout", "error": "active_diag_timeout"}
+
+    collector = create_collector_http_server(
+        "127.0.0.1",
+        0,
+        can_buffer=CanCollectorBuffer(),
+        uart_buffer=UartCollectorBuffer(discard_initial_partial=False),
+        adapter_reader=lambda _iface: {"operstate": "UP", "can_state": "ERROR-ACTIVE"},
+        port_probe=lambda: False,
+        active_diag_spec=CollectorActiveDiagConfig(enabled=True),
+        active_diag_exchanger=api_exchanger,
+    )
+    collector_thread = Thread(target=collector.serve_forever, daemon=True)
+    collector_thread.start()
+    try:
+        live_app = create_app(
+            Settings(
+                _env_file=None,
+                evidence_provider="http_collector",
+                collector_base_url=f"http://127.0.0.1:{collector.server_port}",
+                live_specification="aide_ecu",
+                active_diag_enabled=True,
+                active_diag_protocol="single_frame_v1",
+            )
+        )
+        with TestClient(live_app) as client:
+            caps = client.get("/capabilities").json()
+            assert caps["active_diag_enabled"] is True
+
+            r_boot = client.post(
+                "/diag/active", json={"target": "board_b", "diag_item": "identity_boot"}
+            )
+            assert r_boot.status_code == 200
+            boot_json = r_boot.json()
+            assert boot_json["tool_result"]["status"] == "ok"
+            assert boot_json["tool_result"]["data"]["boot_counter"] == 12
+            assert boot_json["tool_result"]["data"]["reset_reason_flags"] == 4
+            assert [f["code"] for f in boot_json["findings"]] == ["ACTIVE_DIAG_BOOT_RECORD_OK"]
+
+            r_can = client.post(
+                "/diag/active", json={"target": "board_b", "diag_item": "can_health"}
+            )
+            assert r_can.status_code == 200
+            can_json = r_can.json()
+            assert can_json["tool_result"]["data"]["tec"] == 128
+            assert can_json["tool_result"]["data"]["last_cmd_age_ms"] == 450
+            assert [f["code"] for f in can_json["findings"]] == ["ACTIVE_DIAG_REMOTE_CAN_DEGRADED"]
+
+            r_self = client.post(
+                "/diag/active", json={"target": "board_b", "diag_item": "fan_hw_selfcheck"}
+            )
+            assert r_self.status_code == 200
+            self_json = r_self.json()
+            assert self_json["tool_result"]["data"]["diag_result"] == "fault"
+            assert self_json["tool_result"]["data"]["hall_pulse_ok"] is False
+            assert self_json["tool_result"]["data"]["driver_enable"] is True
+            assert [f["code"] for f in self_json["findings"]] == [
+                "ACTIVE_DIAG_HALL_SENSOR_NO_PULSE"
+            ]
+
+            r_timeout = client.post(
+                "/diag/active", json={"target": "board_a", "diag_item": "identity_boot"}
+            )
+            assert r_timeout.status_code == 200
+            to_json = r_timeout.json()
+            assert to_json["tool_result"]["status"] == "timeout"
+            assert [f["code"] for f in to_json["findings"]] == ["ACTIVE_DIAG_TIMEOUT"]
+    finally:
+        collector.shutdown()
+        collector.server_close()
+        collector_thread.join(timeout=2)

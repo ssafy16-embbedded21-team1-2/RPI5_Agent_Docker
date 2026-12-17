@@ -19,6 +19,7 @@ if str(SRC_DIR) not in sys.path:
 from rpi5_agent.hw_collector import (  # noqa: E402
     DEFAULT_UART_DEVICE_BY_ID,
     CanCollectorBuffer,
+    CollectorActiveDiagConfig,
     UartCollectorBuffer,
     create_collector_http_server,
 )
@@ -129,6 +130,11 @@ def main() -> int:
         choices=("direct", "cd74hc4067"),
         default=os.environ.get("GPIO_PROBE_BACKEND", "direct"),
     )
+    parser.add_argument(
+        "--active-diag-enabled",
+        action="store_true",
+        default=os.environ.get("ACTIVE_DIAG_ENABLED", "false").lower() in {"1", "true", "yes"},
+    )
     args = parser.parse_args()
 
     can_buffer = CanCollectorBuffer(
@@ -162,6 +168,9 @@ def main() -> int:
         uart_target=args.uart_target,
         uart_device_path=args.uart_device,
         gpio_backend=args.gpio_backend,
+        active_diag_spec=(
+            CollectorActiveDiagConfig(enabled=True) if args.active_diag_enabled else None
+        ),
     )
 
     def _handle_signal(_signum: int, _frame: object) -> None:
