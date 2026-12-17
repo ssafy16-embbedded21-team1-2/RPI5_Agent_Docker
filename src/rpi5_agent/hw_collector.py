@@ -236,7 +236,7 @@ def parse_b_fan_status_frame(
         fan_state = raw[3]
         fault_code = raw[4]
         alive_counter = raw[7]
-        if 0 <= duty_actual <= 100 and fan_state <= 4:
+        if 0 <= duty_actual <= 100 and fan_state <= 5:
             return {
                 "valid": True,
                 "dlc": 8,

@@ -173,7 +173,10 @@ def test_parse_phase2_reference_frames_and_boundary_rejections():
         "fault_code": 0,
         "alive_counter": 7,
     }
-    assert parse_b_fan_status_frame(0x340, _build_b_fan_bytes(fan_state=5), dlc=8)["valid"] is False
+    parsed_failsafe = parse_b_fan_status_frame(0x340, _build_b_fan_bytes(fan_state=5), dlc=8)
+    assert parsed_failsafe["valid"] is True
+    assert parsed_failsafe["fan_state"] == 5
+    assert parse_b_fan_status_frame(0x340, _build_b_fan_bytes(fan_state=6), dlc=8)["valid"] is False
     assert (
         parse_b_fan_status_frame(0x340, _build_b_fan_bytes(duty_actual=101), dlc=8)["valid"]
         is False
@@ -862,3 +865,79 @@ def test_aide_config_blank_overrides_custom_normalization_and_validation():
             a_thermal_status_can_id="0x100",
             b_fan_status_can_id="0x340",
         )
+
+
+def test_aide_failsafe_state_and_bus_off_bitmask_and_capabilities():
+    now = datetime.now(UTC)
+    ts = now - timedelta(milliseconds=20)
+    buf = CanCollectorBuffer()
+    buf.record_frame(0x100, bytes.fromhex("3A 00 00 00 00 00 00 01"), dlc=8, rx_utc=ts)
+    buf.record_frame(0x300, _build_a_thermal_bytes(alive_cnt=1), dlc=8, rx_utc=ts)
+    buf.record_frame(
+        0x340,
+        _build_b_fan_bytes(
+            fan_rpm=2400,
+            duty_actual=100,
+            fan_state=5,
+            fault_code=0x0C,
+            alive_cnt=1,
+        ),
+        dlc=8,
+        rx_utc=ts,
+    )
+    server, worker, base_url = _start_test_collector(
+        buf, UartCollectorBuffer(discard_initial_partial=False)
+    )
+    try:
+        spec = LiveAideEcuSpecification(b_fault_encoding="bitmask")
+        provider = HttpHardwareProvider(base_url=base_url, specification=spec)
+        evidence = [provider.read(call, None) for call in provider.plan(None)]  # type: ignore[arg-type]
+        findings = evaluate_live_aide_ecu(evidence, spec)
+        codes = {item.code for item in findings}
+        assert {
+            "BOARD_B_FAILSAFE_ACTIVE",
+            "FAN_FAULT_CMD_TIMEOUT",
+            "FAN_FAULT_CAN_BUS_OFF",
+        } <= codes
+        assert "FAN_FAULT_UNKNOWN_CODE" not in codes
+    finally:
+        server.shutdown()
+        server.server_close()
+        worker.join(timeout=2)
+
+    buf_unknown = CanCollectorBuffer()
+    buf_unknown.record_frame(0x100, bytes.fromhex("3A 00 00 00 00 00 00 01"), dlc=8, rx_utc=ts)
+    buf_unknown.record_frame(0x300, _build_a_thermal_bytes(alive_cnt=1), dlc=8, rx_utc=ts)
+    buf_unknown.record_frame(
+        0x340,
+        _build_b_fan_bytes(fan_state=5, fault_code=0x10, alive_cnt=1),
+        dlc=8,
+        rx_utc=ts,
+    )
+    server_u, worker_u, base_url_u = _start_test_collector(
+        buf_unknown, UartCollectorBuffer(discard_initial_partial=False)
+    )
+    try:
+        spec = LiveAideEcuSpecification(b_fault_encoding="bitmask")
+        provider_u = HttpHardwareProvider(base_url=base_url_u, specification=spec)
+        evidence_u = [provider_u.read(call, None) for call in provider_u.plan(None)]  # type: ignore[arg-type]
+        codes_u = {item.code for item in evaluate_live_aide_ecu(evidence_u, spec)}
+        assert {"BOARD_B_FAILSAFE_ACTIVE", "FAN_FAULT_UNKNOWN_CODE"} <= codes_u
+    finally:
+        server_u.shutdown()
+        server_u.server_close()
+        worker_u.join(timeout=2)
+
+    app = create_app(
+        Settings(
+            _env_file=None,
+            evidence_provider="fixture",
+            live_specification="aide_ecu",
+            aide_b_fault_encoding="bitmask",
+        )
+    )
+    with TestClient(app) as client:
+        caps = client.get("/capabilities").json()
+        assert caps["aide_b_fault_encoding"] == "bitmask"
+        root_html = client.get("/").text
+        assert "/static/app.js?v=0.1.4" in root_html

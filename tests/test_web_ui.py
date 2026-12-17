@@ -70,8 +70,8 @@ def test_web_ui_root_and_static_assets_are_served():
             "gpio-preview-toggle",
         ):
             assert f'id="{dom_id}"' in root_resp.text
-        assert "/static/styles.css?v=0.1.3" in root_resp.text
-        assert "/static/app.js?v=0.1.3" in root_resp.text
+        assert "/static/styles.css?v=0.1.4" in root_resp.text
+        assert "/static/app.js?v=0.1.4" in root_resp.text
 
         css_resp = client.get("/static/styles.css")
         assert css_resp.status_code == 200

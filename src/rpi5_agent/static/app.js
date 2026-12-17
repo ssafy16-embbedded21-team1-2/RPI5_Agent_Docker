@@ -41,6 +41,7 @@
     2: { text: "2 · RUN", tone: "ok" },
     3: { text: "3 · FAULT", tone: "err" },
     4: { text: "4 · TEST", tone: "warn" },
+    5: { text: "5 · FAILSAFE", tone: "err" },
   };
 
   const BOARD_A_FAULT_BITS = [
@@ -59,6 +60,13 @@
     0x02: "0x02 RPM_DEVIATION",
     0x03: "0x03 CMD_TIMEOUT",
   };
+
+  const BOARD_B_FAULT_BITS = [
+    [0x01, "0x01 NO_ROTATION", "err"],
+    [0x02, "0x02 RPM_DEVIATION", "err"],
+    [0x04, "0x04 CMD_TIMEOUT", "err"],
+    [0x08, "0x08 CAN_BUS_OFF", "err"],
+  ];
 
   const GPIO_DIRECT_SLOT_NAMES = [
     "hall_pulse",
@@ -156,6 +164,7 @@
     specId: "-",
     profile: "product",
     llmEnabled: false,
+    bFaultEncoding: "code",
     benchGpioAvailable: false,
     benchGpioBackend: "direct",
     benchGpioSupportedSlots: [...GPIO_DIRECT_SLOT_NAMES],
@@ -317,7 +326,7 @@
         if (prev !== undefined && prev !== val) {
           const isAlert =
             (key === "a_state" && val === 2) ||
-            (key === "fan_state" && val === 3) ||
+            (key === "fan_state" && (val === 3 || val === 5)) ||
             (key === "can_state" && val !== "ERROR-ACTIVE");
           pushEvent(isAlert ? "error" : "warning", `상태 전이 [${key}]: ${prev} → ${val}`);
         }
@@ -782,6 +791,19 @@
       bFaultWrap.appendChild(makePill("-", "muted"));
     } else if (fCode === 0) {
       bFaultWrap.appendChild(makePill("0x00 NONE", "ok"));
+    } else if (state.bFaultEncoding === "bitmask") {
+      let matched = false;
+      for (const [mask, label, tone] of BOARD_B_FAULT_BITS) {
+        if (fCode & mask) {
+          bFaultWrap.appendChild(makePill(label, tone));
+          matched = true;
+        }
+      }
+      if ((fCode & ~0x0f) !== 0 || !matched) {
+        bFaultWrap.appendChild(
+          makePill(`0x${fCode.toString(16).toUpperCase().padStart(2, "0")} UNKNOWN`, "err"),
+        );
+      }
     } else {
       const label = BOARD_B_FAULT_CODES[fCode] || `0x${fCode.toString(16).toUpperCase().padStart(2, "0")}`;
       bFaultWrap.appendChild(makePill(label, "err"));
@@ -1150,6 +1172,7 @@
       state.specId = caps.assessment_specification_id || "-";
       state.profile = caps.diagnostic_profile || "product";
       state.llmEnabled = Boolean(health.llm_enabled);
+      state.bFaultEncoding = caps.aide_b_fault_encoding || "code";
       state.benchGpioAvailable = Boolean(caps.bench_gpio_available);
       state.benchGpioBackend = caps.bench_gpio_backend || "direct";
       state.benchGpioSupportedSlots =

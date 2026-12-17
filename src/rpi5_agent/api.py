@@ -96,6 +96,7 @@ def create_app(
             "project_focus": "known_equipment_verification",
             "assessment_specification_id": (live_spec.id if is_live else FIXTURE_SPECIFICATION.id),
             "fixture_verification": app.state.provider is None,
+            "aide_b_fault_encoding": app.state.settings.aide_b_fault_encoding,
             "bench_gpio_available": profile == DiagnosticProfile.BENCH and is_live,
             "bench_gpio_backend": app.state.settings.bench_gpio_backend,
             "bench_gpio_supported_slots": list(

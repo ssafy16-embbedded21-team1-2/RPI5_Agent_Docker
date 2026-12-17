@@ -73,7 +73,7 @@ class LiveThermalStatusData(LiveCanCaptureData):
 class LiveFanStatusData(LiveCanCaptureData):
     fan_rpm: int = Field(ge=0, le=65535)
     duty_actual: int = Field(ge=0, le=100)
-    fan_state: int = Field(ge=0, le=4)
+    fan_state: int = Field(ge=0, le=5)
     fault_code: int = Field(ge=0, le=255)
 
 
@@ -476,6 +476,7 @@ _BOARD_B_FAULT_BITS: tuple[tuple[int, str, str], ...] = (
         "보드 B가 냉각팬 회전수 편차 고장(RPM_DEVIATION)을 보고했습니다.",
     ),
     (0x04, "FAN_FAULT_CMD_TIMEOUT", "보드 B가 팬 명령 수신 타임아웃(CMD_TIMEOUT)을 보고했습니다."),
+    (0x08, "FAN_FAULT_CAN_BUS_OFF", "보드 B가 CAN Bus-Off 고장(CAN_BUS_OFF)을 보고했습니다."),
 )
 
 
@@ -650,12 +651,20 @@ def _assess_board_b_semantics(
                 "info",
             )
         )
+    elif fan.fan_state == 5:
+        findings.append(
+            finding(
+                "BOARD_B_FAILSAFE_ACTIVE",
+                "보드 B가 페일세이프(FAILSAFE) 상태로 동작 중입니다.",
+                "error",
+            )
+        )
 
     if spec.b_fault_encoding == "bitmask":
         for mask, code, message in _BOARD_B_FAULT_BITS:
             if fan.fault_code & mask:
                 findings.append(finding(code, message, "error"))
-        if fan.fault_code & ~0x07:
+        if fan.fault_code & ~0x0F:
             findings.append(
                 finding(
                     "FAN_FAULT_UNKNOWN_CODE",
