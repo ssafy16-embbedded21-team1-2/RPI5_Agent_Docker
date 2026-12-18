@@ -3,6 +3,7 @@ from typing import Annotated, Literal
 from pydantic import Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from rpi5_agent.audit_log import DiagLogMode
 from rpi5_agent.hw_collector import (
     CD74HC4067_PROBE_SLOTS,
     GpioProbeBackend,
@@ -51,6 +52,14 @@ class Settings(BaseSettings):
     bench_gpio_backend: GpioProbeBackend = "direct"
     bench_gpio_slots: Annotated[tuple[str, ...], NoDecode] = ()
     bench_gpio_window_ms: int = Field(default=1000, ge=100, le=2000)
+
+    diag_log_enabled: bool = False
+    diag_log_dir: str = "/var/log/rpi5-agent"
+    diag_log_filename: str = Field(default="diagnostics.jsonl", pattern=r"^[a-zA-Z0-9_.-]{1,64}$")
+    diag_log_max_bytes: int = Field(default=5 * 1024 * 1024, ge=1024, le=100 * 1024 * 1024)
+    diag_log_backup_count: int = Field(default=5, ge=0, le=50)
+    diag_log_mode: DiagLogMode = "changes_and_alerts"
+    diag_log_repeat_interval_seconds: float = Field(default=60.0, ge=0.0, le=3600.0)
 
     llm_enabled: bool = False
     llm_base_url: str = "http://127.0.0.1:8080/v1"

@@ -12,6 +12,7 @@ from rpi5_agent.active_diag import (
     SingleFrameDiagItem,
     assess_active_diag,
 )
+from rpi5_agent.audit_log import DiagJsonlLogger
 from rpi5_agent.config import Settings, build_active_diag_specification, build_live_specification
 from rpi5_agent.hw_collector import valid_gpio_probe_slots
 from rpi5_agent.llm import RoutedSummarizer
@@ -69,7 +70,19 @@ def create_app(
             model, provider=effective_provider, profile=config.diagnostic_profile
         )
         app.state.diagnosis_slot = BoundedSemaphore(1)
-        yield
+        app.state.diag_logger = DiagJsonlLogger(
+            enabled=config.diag_log_enabled,
+            log_dir=config.diag_log_dir,
+            filename=config.diag_log_filename,
+            max_bytes=config.diag_log_max_bytes,
+            backup_count=config.diag_log_backup_count,
+            mode=config.diag_log_mode,
+            repeat_interval_seconds=config.diag_log_repeat_interval_seconds,
+        )
+        try:
+            yield
+        finally:
+            app.state.diag_logger.close()
 
     app = FastAPI(title="RPi 5 Diagnostic Agent", version="0.1.0", lifespan=lifespan)
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -126,6 +139,11 @@ def create_app(
                 valid_gpio_probe_slots(app.state.settings.bench_gpio_backend)
             ),
             "bench_gpio_slots_default": list(app.state.settings.bench_gpio_slots),
+            "diag_log_enabled": app.state.diag_logger.enabled,
+            "diag_log_mode": app.state.diag_logger.mode,
+            "diag_log_max_bytes": app.state.diag_logger.max_bytes,
+            "diag_log_backup_count": app.state.diag_logger.backup_count,
+            "diag_log_writable": app.state.diag_logger.writable,
         }
 
     @app.get("/bench/gpio/preview")
@@ -196,9 +214,11 @@ def create_app(
         if not app.state.diagnosis_slot.acquire(blocking=False):
             raise HTTPException(status_code=429, detail="A diagnosis is already running")
         try:
-            return app.state.workflow.invoke({"request": request})["result"]
+            result = app.state.workflow.invoke({"request": request})["result"]
         finally:
             app.state.diagnosis_slot.release()
+        app.state.diag_logger.record_diagnosis(result, use_llm=request.use_llm)
+        return result
 
     @app.post("/diagnose", response_model=Diagnosis)
     def diagnose(request: DiagnoseRequest) -> Diagnosis:
@@ -245,7 +265,7 @@ def create_app(
             client = ActiveDiagClient(spec=active_spec, transport=transport)
             tool_result = client.query_single_frame(request.target, item)
             findings = assess_active_diag([tool_result], spec=active_spec)
-            return ActiveDiagQueryResponse(
+            response = ActiveDiagQueryResponse(
                 spec_id=active_spec.id,
                 protocol=active_spec.protocol,
                 target=request.target,
@@ -255,6 +275,19 @@ def create_app(
             )
         finally:
             app.state.diagnosis_slot.release()
+        app.state.diag_logger.record_active_diag(response)
+        return response
+
+    @app.get("/logs/recent")
+    def recent_logs(limit: int = Query(default=50, ge=1, le=200)) -> dict:
+        records = app.state.diag_logger.read_recent(limit=limit)
+        return {
+            "enabled": app.state.diag_logger.enabled,
+            "mode": app.state.diag_logger.mode,
+            "writable": app.state.diag_logger.writable,
+            "count": len(records),
+            "records": records,
+        }
 
     @app.post("/verify", response_model=FixtureVerification)
     def verify(request: DiagnoseRequest) -> FixtureVerification:

@@ -15,7 +15,9 @@ FROM python:3.12-slim-bookworm AS runtime
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PATH="/app/.venv/bin:$PATH"
 WORKDIR /app
 RUN groupadd --gid 10001 agent && \
-    useradd --uid 10001 --gid agent --no-create-home agent
+    useradd --uid 10001 --gid agent --no-create-home agent && \
+    mkdir -p /var/log/rpi5-agent && \
+    chown 10001:10001 /var/log/rpi5-agent
 COPY --from=builder --chown=10001:10001 /app/.venv /app/.venv
 USER 10001:10001
 EXPOSE 8000

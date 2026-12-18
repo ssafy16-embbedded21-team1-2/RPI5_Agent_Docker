@@ -55,7 +55,16 @@ services:
       EXTERNAL_LLM_RESPONSE_FORMAT: ${EXTERNAL_LLM_RESPONSE_FORMAT:-prompt}
       EXTERNAL_LLM_SEND_TEMPERATURE: ${EXTERNAL_LLM_SEND_TEMPERATURE:-true}
       EXTERNAL_LLM_FALLBACK_ON_LOCAL_FAILURE: ${EXTERNAL_LLM_FALLBACK_ON_LOCAL_FAILURE:-true}
+      DIAG_LOG_ENABLED: ${DIAG_LOG_ENABLED:-true}
+      DIAG_LOG_DIR: /var/log/rpi5-agent
+      DIAG_LOG_FILENAME: ${DIAG_LOG_FILENAME:-diagnostics.jsonl}
+      DIAG_LOG_MAX_BYTES: ${DIAG_LOG_MAX_BYTES:-5242880}
+      DIAG_LOG_BACKUP_COUNT: ${DIAG_LOG_BACKUP_COUNT:-5}
+      DIAG_LOG_MODE: ${DIAG_LOG_MODE:-changes_and_alerts}
+      DIAG_LOG_REPEAT_INTERVAL_SECONDS: ${DIAG_LOG_REPEAT_INTERVAL_SECONDS:-60}
       LANGSMITH_TRACING: "false"
+    volumes:
+      - agent_logs:/var/log/rpi5-agent
     mem_limit: ${AGENT_MEMORY_LIMIT:-768m}
     cpus: ${AGENT_CPU_LIMIT:-1.0}
     read_only: true
@@ -70,3 +79,6 @@ services:
       options:
         max-size: "5m"
         max-file: "3"
+
+volumes:
+  agent_logs:
