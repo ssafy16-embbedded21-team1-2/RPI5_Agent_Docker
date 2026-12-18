@@ -275,26 +275,26 @@ class RoutedSummarizer:
         if target == LLMTarget.EXTERNAL:
             if self.external is None:
                 raise SummaryError("external_llm_disabled")
-            candidates = [("pamout", self.external)]
+            candidates = [("external", self.external)]
             reason = "explicit_external"
         elif target == LLMTarget.LOCAL:
             candidates = [("local", self.local)]
             reason = "explicit_local"
         elif self.external is not None and any(item.severity == "error" for item in findings):
-            candidates = [("pamout", self.external)]
+            candidates = [("external", self.external)]
             reason = "error_findings"
         elif (
             self.external is not None
             and self.prefer_external_for_warnings
             and any(item.severity == "warning" for item in findings)
         ):
-            candidates = [("pamout", self.external)]
+            candidates = [("external", self.external)]
             reason = "warning_findings"
         else:
             candidates = [("local", self.local)]
             reason = "local_default"
             if self.external is not None and self.fallback_on_failure:
-                candidates.append(("pamout", self.external))
+                candidates.append(("external", self.external))
 
         route = LLMRouting(
             requested=target,

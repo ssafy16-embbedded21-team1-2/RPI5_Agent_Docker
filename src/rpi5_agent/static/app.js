@@ -915,9 +915,11 @@
     const meta = diag.llm_metadata;
 
     if (diag.llm_status === "generated" && diag.explanation) {
-      const isTemplate = routing && routing.backend === "template";
+      const backendLabel =
+        routing && routing.backend === "pamout" ? "external" : routing ? routing.backend : null;
+      const isTemplate = backendLabel === "template";
       pill.className = `pill ${isTemplate ? "pill-ok" : "pill-warn"}`;
-      pill.textContent = routing ? `${routing.backend} (${routing.model})` : "generated";
+      pill.textContent = routing ? `${backendLabel} (${routing.model})` : "generated";
       const inTok = meta && meta.input_tokens !== null ? meta.input_tokens : "-";
       const outTok = meta && meta.output_tokens !== null ? meta.output_tokens : "-";
       const reason = routing ? routing.reason : "-";
@@ -926,7 +928,7 @@
       $("ai-next-check").textContent = diag.explanation.next_check;
       pushEvent(
         "info",
-        `AI 분석 완료 — ${routing ? routing.backend : "llm"} (사유: ${reason}, in:${inTok}/out:${outTok})`
+        `AI 분석 완료 — ${backendLabel || "llm"} (사유: ${reason}, in:${inTok}/out:${outTok})`
       );
     } else if (diag.llm_status === "unavailable") {
       pill.className = "pill pill-err";

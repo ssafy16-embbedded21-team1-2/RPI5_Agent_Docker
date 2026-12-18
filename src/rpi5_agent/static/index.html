@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RPi 5 Diagnostic Console</title>
-  <link rel="stylesheet" href="/static/styles.css?v=0.1.7" />
+  <link rel="stylesheet" href="/static/styles.css?v=0.1.8" />
 </head>
 <body>
   <header class="topbar">
@@ -398,14 +398,14 @@
         <div class="panel-header">
           <div>
             <h2>AI 원인 · 점검 가이드</h2>
-            <p class="panel-sub">하이브리드 라우팅 (0토큰 템플릿 / 로컬 Qwen / 외부 Pamout)</p>
+            <p class="panel-sub">하이브리드 라우팅 (0토큰 템플릿 / 로컬 Qwen / 외부 LLM)</p>
           </div>
           <div class="ai-controls">
             <label for="llm-target-select" class="sr-only">모델 대상 선택</label>
             <select id="llm-target-select" class="select-input">
               <option value="auto" selected>auto (자동 라우팅)</option>
               <option value="local">local (온디바이스 Qwen)</option>
-              <option value="external">external (외부 Pamout)</option>
+              <option value="external">external (외부 LLM)</option>
             </select>
             <button id="ai-analyze-btn" type="button" class="btn btn-primary">AI 분석 실행</button>
           </div>
@@ -450,6 +450,6 @@
     </details>
   </main>
 
-  <script src="/static/app.js?v=0.1.7" defer></script>
+  <script src="/static/app.js?v=0.1.8" defer></script>
 </body>
 </html>

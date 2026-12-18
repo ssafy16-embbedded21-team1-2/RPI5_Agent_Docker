@@ -226,10 +226,10 @@ def diagnose_with_routing(settings, **kwargs):
     ("scenario", "target", "backend", "reason"),
     [
         ("healthy", "auto", "template", "deterministic_template"),
-        ("bms_timeout", "auto", "pamout", "warning_findings"),
-        ("bus_off", "auto", "pamout", "error_findings"),
+        ("bms_timeout", "auto", "external", "warning_findings"),
+        ("bus_off", "auto", "external", "error_findings"),
         ("bus_off", "local", "local", "explicit_local"),
-        ("bms_timeout", "external", "pamout", "explicit_external"),
+        ("bms_timeout", "external", "external", "explicit_external"),
     ],
 )
 def test_routing_uses_explicit_target_or_deterministic_findings(
@@ -259,8 +259,8 @@ def test_routing_uses_explicit_target_or_deterministic_findings(
     else:
         assert len(result["llm_routing"]["attempts"]) == 1
     assert len(local_requests) == (1 if backend == "local" else 0)
-    assert len(external_requests) == (1 if backend == "pamout" else 0)
-    if backend == "pamout":
+    assert len(external_requests) == (1 if backend == "external" else 0)
+    if backend == "external":
         path, payload = external_requests[0]
         assert path == "/v1/chat/completions"
         assert payload["model"] == "test-pamout"
@@ -291,8 +291,8 @@ def test_auto_escalates_local_failure_once_and_records_both_attempts(model_serve
     assert result["llm_error"] is None
     route = result["llm_routing"]
     assert route["reason"] == "local_failure"
-    assert route["backend"] == "pamout"
-    assert [item["backend"] for item in route["attempts"]] == ["local", "pamout"]
+    assert route["backend"] == "external"
+    assert [item["backend"] for item in route["attempts"]] == ["local", "external"]
     assert [item["status"] for item in route["attempts"]] == ["unavailable", "generated"]
     assert len(local_requests) == len(external_requests) == 1
 
@@ -350,7 +350,7 @@ def test_external_failure_preserves_findings_and_never_loops_back(
     assert result["summary"] == fallback["summary"]
     assert result["findings"] == fallback["findings"]
     assert result["explanation"] is None
-    assert result["llm_routing"]["backend"] == "pamout"
+    assert result["llm_routing"]["backend"] == "external"
     assert len(result["llm_routing"]["attempts"]) == 1
     assert len(external_requests) == 1
     assert not local_requests

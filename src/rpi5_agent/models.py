@@ -159,7 +159,7 @@ class LLMMetadata(BaseModel):
 
 
 class LLMAttempt(BaseModel):
-    backend: Literal["local", "pamout"]
+    backend: Literal["local", "external"]
     model: str
     status: Literal["generated", "unavailable"]
     error: str | None = None
@@ -169,7 +169,7 @@ class LLMAttempt(BaseModel):
 
 class LLMRouting(BaseModel):
     requested: LLMTarget
-    backend: Literal["local", "pamout", "template"]
+    backend: Literal["local", "external", "template"]
     model: str
     reason: Literal[
         "explicit_local",
