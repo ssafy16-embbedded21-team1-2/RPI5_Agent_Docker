@@ -100,6 +100,7 @@ class LiveAideEcuSpecification(BaseModel):
     periodic_interval_ms: float = Field(default=100, gt=0, allow_inf_nan=False)
     a_cmd_timeout_ms: float = Field(default=300, gt=0, allow_inf_nan=False)
     status_timeout_ms: float = Field(default=500, gt=0, allow_inf_nan=False)
+    temp_initial_stuck_timeout_ms: float = Field(default=30000, gt=0, allow_inf_nan=False)
     alive_freeze_threshold: int = Field(default=3, ge=1, le=50)
     b_fault_encoding: Literal["code", "bitmask"] = "code"
     uart_target: str | None = None

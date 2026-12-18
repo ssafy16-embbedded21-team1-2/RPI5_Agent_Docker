@@ -941,3 +941,95 @@ def test_aide_failsafe_state_and_bus_off_bitmask_and_capabilities():
         assert caps["aide_b_fault_encoding"] == "bitmask"
         root_html = client.get("/").text
         assert "/static/app.js?v=0.1.5" in root_html
+
+
+def test_aide_board_a_temp_initial_stuck_30s_and_recovery():
+    now = datetime.now(UTC)
+
+    # Under 30s unchanged initial temp -> no BOARD_A_TEMP_INITIAL_STUCK.
+    buf_under = CanCollectorBuffer()
+    t_u0 = now - timedelta(seconds=29)
+    t_u1 = now - timedelta(milliseconds=50)
+    buf_under.record_frame(0x100, bytes.fromhex("3A 00 00 00 00 00 00 01"), dlc=8, rx_utc=t_u1)
+    buf_under.record_frame(
+        0x300, _build_a_thermal_bytes(temp_raw=267, alive_cnt=1), dlc=8, rx_utc=t_u0
+    )
+    buf_under.record_frame(
+        0x300, _build_a_thermal_bytes(temp_raw=267, alive_cnt=2), dlc=8, rx_utc=t_u1
+    )
+    buf_under.record_frame(0x340, _build_b_fan_bytes(alive_cnt=1), dlc=8, rx_utc=t_u1)
+    srv1, wrk1, url1 = _start_test_collector(
+        buf_under, UartCollectorBuffer(discard_initial_partial=False)
+    )
+    try:
+        spec = build_live_specification(Settings(_env_file=None, live_specification="aide_ecu"))
+        assert isinstance(spec, LiveAideEcuSpecification)
+        assert spec.temp_initial_stuck_timeout_ms == 30000.0
+        provider = HttpHardwareProvider(base_url=url1, specification=spec)
+        ev1 = [provider.read(call, None) for call in provider.plan(None)]  # type: ignore[arg-type]
+        codes1 = {item.code for item in evaluate_live_aide_ecu(ev1, spec)}
+        assert "BOARD_A_TEMP_INITIAL_STUCK" not in codes1
+    finally:
+        srv1.shutdown()
+        srv1.server_close()
+        wrk1.join(timeout=2)
+
+    # Over 30s unchanged initial temp with advancing alive_counter -> warning + LLM payload fields.
+    buf_stuck = CanCollectorBuffer()
+    t_s0 = now - timedelta(seconds=31)
+    t_s1 = now - timedelta(milliseconds=20)
+    buf_stuck.record_frame(0x100, bytes.fromhex("3A 00 00 00 00 00 00 01"), dlc=8, rx_utc=t_s1)
+    buf_stuck.record_frame(
+        0x300, _build_a_thermal_bytes(temp_raw=267, alive_cnt=1), dlc=8, rx_utc=t_s0
+    )
+    buf_stuck.record_frame(
+        0x300, _build_a_thermal_bytes(temp_raw=267, alive_cnt=2), dlc=8, rx_utc=t_s1
+    )
+    buf_stuck.record_frame(0x340, _build_b_fan_bytes(alive_cnt=1), dlc=8, rx_utc=t_s1)
+    srv2, wrk2, url2 = _start_test_collector(
+        buf_stuck, UartCollectorBuffer(discard_initial_partial=False)
+    )
+    try:
+        spec = build_live_specification(Settings(_env_file=None, live_specification="aide_ecu"))
+        assert isinstance(spec, LiveAideEcuSpecification)
+        provider2 = HttpHardwareProvider(base_url=url2, specification=spec)
+        ev2 = [provider2.read(call, None) for call in provider2.plan(None)]  # type: ignore[arg-type]
+        findings2 = evaluate_live_aide_ecu(ev2, spec)
+        stuck = [item for item in findings2 if item.code == "BOARD_A_TEMP_INITIAL_STUCK"]
+        assert len(stuck) == 1
+        assert stuck[0].severity == "warning"
+
+        payload = build_model_payload(ev2, findings2)
+        thermal_ev = [item for item in payload["evidence"] if item["target"] == "a_thermal_status"][
+            0
+        ]
+        assert thermal_ev["data"]["temp_ever_changed"] is False
+        assert thermal_ev["data"]["temp_unchanged_frame_count"] == 2
+        assert thermal_ev["data"]["temp_unchanged_ms"] >= 30000.0
+
+        # 0.1 C change immediately marks temp_ever_changed=True and clears the finding.
+        buf_stuck.record_frame(
+            0x300,
+            _build_a_thermal_bytes(temp_raw=268, alive_cnt=3),
+            dlc=8,
+            rx_utc=now - timedelta(milliseconds=5),
+        )
+        ev3 = [provider2.read(call, None) for call in provider2.plan(None)]  # type: ignore[arg-type]
+        codes3 = {item.code for item in evaluate_live_aide_ecu(ev3, spec)}
+        assert "BOARD_A_TEMP_INITIAL_STUCK" not in codes3
+        thermal_ev3 = [item for item in ev3 if item.target == "a_thermal_status"][0]
+        assert thermal_ev3.data["temp_ever_changed"] is True
+    finally:
+        srv2.shutdown()
+        srv2.server_close()
+        wrk2.join(timeout=2)
+
+    custom_spec = build_live_specification(
+        Settings(
+            _env_file=None,
+            live_specification="aide_ecu",
+            aide_temp_initial_stuck_timeout_ms=15000,
+        )
+    )
+    assert isinstance(custom_spec, LiveAideEcuSpecification)
+    assert custom_spec.temp_initial_stuck_timeout_ms == 15000.0

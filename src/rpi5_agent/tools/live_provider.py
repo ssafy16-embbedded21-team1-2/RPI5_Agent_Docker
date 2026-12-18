@@ -423,6 +423,14 @@ class HttpHardwareProvider:
         }
         for key in decoded_keys:
             data[key] = decoded_dict.get(key)
+        if is_aide and call.target == "a_thermal_status":
+            for temp_key in (
+                "temp_unchanged_ms",
+                "temp_unchanged_frame_count",
+                "temp_ever_changed",
+            ):
+                if temp_key in stream:
+                    data[temp_key] = stream[temp_key]
         field_validity: dict[str, bool | None] = {}
         if is_aide and call.target == "a_thermal_status" and valid_frame:
             field_validity = {

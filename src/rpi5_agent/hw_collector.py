@@ -385,6 +385,11 @@ class _CanStreamState:
         self.last_valid_counter: int | None = None
         self.consecutive_frozen: int = 0
         self.last_event: _CanFrameEvent | None = None
+        self.temp_initial_degc: float | None = None
+        self.temp_last_degc: float | None = None
+        self.temp_unchanged_since_utc: datetime | None = None
+        self.temp_unchanged_alive_frames: int = 0
+        self.temp_ever_changed: bool = False
 
 
 class CanCollectorBuffer:
@@ -511,6 +516,30 @@ class CanCollectorBuffer:
                     stream.last_valid_counter = counter
             else:
                 stream.consecutive_frozen = 0
+            if parsed["valid"]:
+                temp_valid = parsed.get("temp_valid")
+                temp_degc = parsed.get("temp_degc")
+                if temp_valid is True and isinstance(temp_degc, int | float):
+                    temp_val = float(temp_degc)
+                    if stream.temp_last_degc is None or stream.temp_unchanged_since_utc is None:
+                        if stream.temp_initial_degc is None:
+                            stream.temp_initial_degc = temp_val
+                        elif temp_val != stream.temp_initial_degc:
+                            stream.temp_ever_changed = True
+                        stream.temp_last_degc = temp_val
+                        stream.temp_unchanged_since_utc = ts
+                        stream.temp_unchanged_alive_frames = 1
+                    elif temp_val != stream.temp_last_degc:
+                        stream.temp_last_degc = temp_val
+                        stream.temp_unchanged_since_utc = ts
+                        stream.temp_unchanged_alive_frames = 1
+                        stream.temp_ever_changed = True
+                    elif stream.consecutive_frozen == 0:
+                        stream.temp_unchanged_alive_frames += 1
+                elif temp_valid is False:
+                    stream.temp_last_degc = None
+                    stream.temp_unchanged_since_utc = None
+                    stream.temp_unchanged_alive_frames = 0
             event = _CanFrameEvent(
                 rx_utc=ts,
                 dlc=int(parsed["dlc"]),
@@ -535,12 +564,28 @@ class CanCollectorBuffer:
         ref_now = now if now is not None else datetime.now(UTC)
         with self._lock:
             stream_items = [
-                (stream_key, list(stream.events), stream.last_event)
+                (
+                    stream_key,
+                    list(stream.events),
+                    stream.last_event,
+                    stream.temp_last_degc,
+                    stream.temp_unchanged_since_utc,
+                    stream.temp_unchanged_alive_frames,
+                    stream.temp_ever_changed,
+                )
                 for stream_key, stream in self._streams.items()
             ]
 
         streams: dict[str, Any] = {}
-        for stream_key, events, last_event in stream_items:
+        for (
+            stream_key,
+            events,
+            last_event,
+            temp_last,
+            temp_since,
+            temp_frames,
+            temp_ever_changed,
+        ) in stream_items:
             in_window = [
                 ev for ev in events if (ref_now - ev.rx_utc).total_seconds() * 1000.0 <= window_ms
             ]
@@ -549,7 +594,7 @@ class CanCollectorBuffer:
                 age_ms = max(0.0, (ref_now - latest.rx_utc).total_seconds() * 1000.0)
                 valid_count = sum(1 for ev in in_window if ev.valid)
                 invalid_count = len(in_window) - valid_count
-                streams[stream_key] = {
+                stream_entry: dict[str, Any] = {
                     "dlc": latest.dlc,
                     "frame_count_in_window": len(in_window),
                     "valid_frame_count_in_window": valid_count,
@@ -561,6 +606,12 @@ class CanCollectorBuffer:
                     "consecutive_frozen_count": latest.consecutive_frozen,
                     "decoded": dict(latest.decoded),
                 }
+                if temp_last is not None and temp_since is not None:
+                    unchanged_ms = max(0.0, (latest.rx_utc - temp_since).total_seconds() * 1000.0)
+                    stream_entry["temp_unchanged_ms"] = round(unchanged_ms, 2)
+                    stream_entry["temp_unchanged_frame_count"] = temp_frames
+                    stream_entry["temp_ever_changed"] = temp_ever_changed
+                streams[stream_key] = stream_entry
             elif last_event is not None:
                 age_ms = max(0.0, (ref_now - last_event.rx_utc).total_seconds() * 1000.0)
                 streams[stream_key] = {

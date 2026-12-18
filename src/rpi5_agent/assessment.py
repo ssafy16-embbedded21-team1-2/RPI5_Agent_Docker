@@ -68,6 +68,9 @@ class LiveThermalStatusData(LiveCanCaptureData):
     a_state: int = Field(ge=0, le=3)
     thermal_state: int = Field(ge=0, le=3)
     fault_flags: int = Field(ge=0, le=255)
+    temp_unchanged_ms: float | None = Field(default=None, ge=0)
+    temp_unchanged_frame_count: int | None = Field(default=None, ge=0)
+    temp_ever_changed: bool | None = None
 
 
 class LiveFanStatusData(LiveCanCaptureData):
@@ -579,6 +582,7 @@ def _assess_aide_stream(
 def _assess_board_a_semantics(
     thermal: LiveThermalStatusData,
     cmd: LiveFanCmdData | None,
+    spec: LiveAideEcuSpecification,
     findings: list[Finding],
 ) -> None:
     if thermal.a_state == 0:
@@ -632,6 +636,24 @@ def _assess_board_a_semantics(
                 "보드 A 주변 온도 값이 무효(0x7FFF)이지만 "
                 "fault_flags 온도 고장 비트가 미설정 상태입니다.",
                 "error",
+            )
+        )
+
+    if (
+        thermal.temp_valid
+        and not (thermal.fault_flags & 0x01)
+        and thermal.temp_ever_changed is False
+        and thermal.temp_unchanged_ms is not None
+        and thermal.temp_unchanged_ms >= spec.temp_initial_stuck_timeout_ms
+        and (thermal.temp_unchanged_frame_count or 0) >= 2
+    ):
+        findings.append(
+            finding(
+                "BOARD_A_TEMP_INITIAL_STUCK",
+                f"보드 A 온도가 부팅 초기값({thermal.temp_degc}°C)에 "
+                f"{thermal.temp_unchanged_ms / 1000.0:.1f}초 이상 고정되어 "
+                "BMP280 I2C 갱신 정지 또는 초기화 고착이 의심됩니다.",
+                "warning",
             )
         )
 
@@ -854,7 +876,7 @@ def evaluate_live_aide_ecu(
             findings=findings,
         )
         if thermal_data is not None:
-            _assess_board_a_semantics(thermal_data, cmd_data, findings)
+            _assess_board_a_semantics(thermal_data, cmd_data, spec, findings)
         if fan_data is not None:
             _assess_board_b_semantics(fan_data, spec, findings)
 
