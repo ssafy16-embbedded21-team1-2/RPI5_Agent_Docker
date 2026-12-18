@@ -651,20 +651,45 @@ def _assess_board_a_semantics(
     if (
         thermal.temp_valid
         and not (thermal.fault_flags & 0x01)
-        and thermal.temp_ever_changed is False
         and thermal.temp_unchanged_ms is not None
-        and thermal.temp_unchanged_ms >= spec.temp_initial_stuck_timeout_ms
         and (thermal.temp_unchanged_frame_count or 0) >= 2
     ):
-        findings.append(
-            finding(
-                "BOARD_A_TEMP_INITIAL_STUCK",
-                f"보드 A 온도가 부팅 초기값({thermal.temp_degc}°C)에 "
-                f"{thermal.temp_unchanged_ms / 1000.0:.1f}초 이상 고정되어 "
-                "BMP280 I2C 갱신 정지 또는 초기화 고착이 의심됩니다.",
-                "warning",
+        if (
+            thermal.temp_ever_changed is False
+            and thermal.temp_unchanged_ms >= spec.temp_initial_stuck_timeout_ms
+        ):
+            findings.append(
+                finding(
+                    "BOARD_A_TEMP_INITIAL_STUCK",
+                    f"보드 A 온도가 부팅 초기값({thermal.temp_degc}°C)에 "
+                    f"{thermal.temp_unchanged_ms / 1000.0:.1f}초 이상 고정되어 "
+                    "BMP280 I2C 갱신 정지 또는 초기화 고착이 의심됩니다.",
+                    "warning",
+                )
             )
-        )
+        elif thermal.a_state == 3 and thermal.temp_unchanged_ms >= spec.temp_test_stuck_timeout_ms:
+            findings.append(
+                finding(
+                    "BOARD_A_TEMP_STUCK",
+                    f"보드 A 시험 모드(TEST) 중 온도가 {thermal.temp_degc}°C에 "
+                    f"{thermal.temp_unchanged_ms / 1000.0:.1f}초 이상 고정되어 "
+                    "센서 값 고착(STUCK)이 의심됩니다.",
+                    "warning",
+                )
+            )
+        elif (
+            thermal.temp_ever_changed is True
+            and thermal.temp_unchanged_ms >= spec.temp_runtime_stuck_timeout_ms
+        ):
+            findings.append(
+                finding(
+                    "BOARD_A_TEMP_STUCK",
+                    f"보드 A 온도가 실행 중 {thermal.temp_degc}°C에 "
+                    f"{thermal.temp_unchanged_ms / 1000.0:.1f}초 이상 고정되어 "
+                    "BMP280 I2C 갱신 정지 또는 센서 값 고착(STUCK)이 의심됩니다.",
+                    "warning",
+                )
+            )
 
 
 def _assess_board_b_semantics(

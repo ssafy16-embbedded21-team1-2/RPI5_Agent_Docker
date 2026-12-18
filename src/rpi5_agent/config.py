@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     aide_a_cmd_timeout_ms: float | None = Field(default=None, gt=0, le=60000)
     aide_status_timeout_ms: float | None = Field(default=None, gt=0, le=60000)
     aide_temp_initial_stuck_timeout_ms: float | None = Field(default=None, gt=0, le=3600000)
+    aide_temp_runtime_stuck_timeout_ms: float | None = Field(default=None, gt=0, le=3600000)
+    aide_temp_test_stuck_timeout_ms: float | None = Field(default=None, gt=0, le=3600000)
     aide_b_fault_encoding: Literal["code", "bitmask"] = "code"
     aide_include_uart: bool = False
     active_diag_enabled: bool = False
@@ -110,6 +112,8 @@ class Settings(BaseSettings):
         "aide_a_cmd_timeout_ms",
         "aide_status_timeout_ms",
         "aide_temp_initial_stuck_timeout_ms",
+        "aide_temp_runtime_stuck_timeout_ms",
+        "aide_temp_test_stuck_timeout_ms",
         "active_diag_board_a_tx_can_id",
         "active_diag_board_a_rx_can_id",
         "active_diag_board_b_tx_can_id",
@@ -224,6 +228,16 @@ def build_live_specification(
             if settings.aide_temp_initial_stuck_timeout_ms is not None
             else 30000.0
         )
+        temp_runtime_stuck_timeout_ms = (
+            settings.aide_temp_runtime_stuck_timeout_ms
+            if settings.aide_temp_runtime_stuck_timeout_ms is not None
+            else 60000.0
+        )
+        temp_test_stuck_timeout_ms = (
+            settings.aide_temp_test_stuck_timeout_ms
+            if settings.aide_temp_test_stuck_timeout_ms is not None
+            else 8000.0
+        )
         effective_scheme: AideCanIdScheme = (
             "custom"
             if (
@@ -242,6 +256,8 @@ def build_live_specification(
             a_cmd_timeout_ms=a_cmd_timeout_ms,
             status_timeout_ms=status_timeout_ms,
             temp_initial_stuck_timeout_ms=temp_initial_stuck_timeout_ms,
+            temp_runtime_stuck_timeout_ms=temp_runtime_stuck_timeout_ms,
+            temp_test_stuck_timeout_ms=temp_test_stuck_timeout_ms,
             b_fault_encoding=settings.aide_b_fault_encoding,
             uart_target=settings.collector_uart_target if settings.aide_include_uart else None,
         )

@@ -1203,3 +1203,194 @@ def test_aide_board_a_init_temp_invalid_exempt_and_updated_messages():
         srv_m.shutdown()
         srv_m.server_close()
         wrk_m.join(timeout=2)
+
+
+def test_aide_board_a_runtime_and_test_mode_temp_stuck():
+    now = datetime.now(UTC)
+
+    # 1. TEST mode (a_state=3) unchanged for 5s -> below 8s threshold (no false positive).
+    buf_t5 = CanCollectorBuffer()
+    t5_recent = now - timedelta(milliseconds=20)
+    buf_t5.record_frame(0x100, bytes.fromhex("64 00 00 00 00 00 00 01"), dlc=8, rx_utc=t5_recent)
+    buf_t5.record_frame(
+        0x300,
+        _build_a_thermal_bytes(temp_raw=267, a_state=1, alive_cnt=1),
+        dlc=8,
+        rx_utc=now - timedelta(seconds=10),
+    )
+    buf_t5.record_frame(
+        0x300,
+        _build_a_thermal_bytes(
+            temp_raw=310, duty_target=100, a_state=3, thermal_state=2, alive_cnt=2
+        ),
+        dlc=8,
+        rx_utc=now - timedelta(seconds=5),
+    )
+    buf_t5.record_frame(
+        0x300,
+        _build_a_thermal_bytes(
+            temp_raw=310, duty_target=100, a_state=3, thermal_state=2, alive_cnt=3
+        ),
+        dlc=8,
+        rx_utc=t5_recent,
+    )
+    buf_t5.record_frame(0x340, _build_b_fan_bytes(alive_cnt=1), dlc=8, rx_utc=t5_recent)
+    srv_t5, wrk_t5, url_t5 = _start_test_collector(
+        buf_t5, UartCollectorBuffer(discard_initial_partial=False)
+    )
+    try:
+        spec = build_live_specification(Settings(_env_file=None, live_specification="aide_ecu"))
+        assert isinstance(spec, LiveAideEcuSpecification)
+        assert spec.temp_test_stuck_timeout_ms == 8000.0
+        assert spec.temp_runtime_stuck_timeout_ms == 60000.0
+        prov = HttpHardwareProvider(base_url=url_t5, specification=spec)
+        ev = [prov.read(call, None) for call in prov.plan(None)]  # type: ignore[arg-type]
+        codes = {item.code for item in evaluate_live_aide_ecu(ev, spec)}
+        assert "BOARD_A_TEST_MODE_ACTIVE" in codes
+        assert "BOARD_A_TEMP_STUCK" not in codes
+    finally:
+        srv_t5.shutdown()
+        srv_t5.server_close()
+        wrk_t5.join(timeout=2)
+
+    # 2. TEST mode (a_state=3) unchanged for 9s after prior change -> BOARD_A_TEMP_STUCK warning.
+    buf_t9 = CanCollectorBuffer()
+    t9_recent = now - timedelta(milliseconds=20)
+    buf_t9.record_frame(0x100, bytes.fromhex("3A 00 00 00 00 00 00 01"), dlc=8, rx_utc=t9_recent)
+    buf_t9.record_frame(
+        0x300,
+        _build_a_thermal_bytes(temp_raw=267, a_state=1, alive_cnt=1),
+        dlc=8,
+        rx_utc=now - timedelta(seconds=12),
+    )
+    buf_t9.record_frame(
+        0x300,
+        _build_a_thermal_bytes(temp_raw=268, a_state=3, alive_cnt=2),
+        dlc=8,
+        rx_utc=now - timedelta(seconds=9),
+    )
+    buf_t9.record_frame(
+        0x300,
+        _build_a_thermal_bytes(temp_raw=268, a_state=3, alive_cnt=3),
+        dlc=8,
+        rx_utc=t9_recent,
+    )
+    buf_t9.record_frame(0x340, _build_b_fan_bytes(alive_cnt=1), dlc=8, rx_utc=t9_recent)
+    srv_t9, wrk_t9, url_t9 = _start_test_collector(
+        buf_t9, UartCollectorBuffer(discard_initial_partial=False)
+    )
+    try:
+        spec = build_live_specification(Settings(_env_file=None, live_specification="aide_ecu"))
+        assert isinstance(spec, LiveAideEcuSpecification)
+        prov = HttpHardwareProvider(base_url=url_t9, specification=spec)
+        ev = [prov.read(call, None) for call in prov.plan(None)]  # type: ignore[arg-type]
+        findings = evaluate_live_aide_ecu(ev, spec)
+        stuck = [item for item in findings if item.code == "BOARD_A_TEMP_STUCK"]
+        assert len(stuck) == 1
+        assert stuck[0].severity == "warning"
+        assert "TEST" in stuck[0].message
+        assert all(item.code != "BOARD_A_TEMP_INITIAL_STUCK" for item in findings)
+    finally:
+        srv_t9.shutdown()
+        srv_t9.server_close()
+        wrk_t9.join(timeout=2)
+
+    # 3. Normal runtime unchanged 35s (<60s) -> not emitted.
+    buf_r35 = CanCollectorBuffer()
+    r35_recent = now - timedelta(milliseconds=20)
+    buf_r35.record_frame(0x100, bytes.fromhex("3A 00 00 00 00 00 00 01"), dlc=8, rx_utc=r35_recent)
+    buf_r35.record_frame(
+        0x300,
+        _build_a_thermal_bytes(temp_raw=267, a_state=1, alive_cnt=1),
+        dlc=8,
+        rx_utc=now - timedelta(seconds=65),
+    )
+    buf_r35.record_frame(
+        0x300,
+        _build_a_thermal_bytes(temp_raw=268, a_state=1, alive_cnt=2),
+        dlc=8,
+        rx_utc=now - timedelta(seconds=35),
+    )
+    buf_r35.record_frame(
+        0x300,
+        _build_a_thermal_bytes(temp_raw=268, a_state=1, alive_cnt=3),
+        dlc=8,
+        rx_utc=r35_recent,
+    )
+    buf_r35.record_frame(0x340, _build_b_fan_bytes(alive_cnt=1), dlc=8, rx_utc=r35_recent)
+    srv_r35, wrk_r35, url_r35 = _start_test_collector(
+        buf_r35, UartCollectorBuffer(discard_initial_partial=False)
+    )
+    try:
+        spec = build_live_specification(Settings(_env_file=None, live_specification="aide_ecu"))
+        assert isinstance(spec, LiveAideEcuSpecification)
+        prov = HttpHardwareProvider(base_url=url_r35, specification=spec)
+        ev = [prov.read(call, None) for call in prov.plan(None)]  # type: ignore[arg-type]
+        codes = {item.code for item in evaluate_live_aide_ecu(ev, spec)}
+        assert "BOARD_A_TEMP_STUCK" not in codes
+    finally:
+        srv_r35.shutdown()
+        srv_r35.server_close()
+        wrk_r35.join(timeout=2)
+
+    # 4. Normal runtime unchanged 61s (>=60s) -> BOARD_A_TEMP_STUCK warning, cleared on change.
+    buf_r61 = CanCollectorBuffer()
+    r61_recent = now - timedelta(milliseconds=20)
+    buf_r61.record_frame(0x100, bytes.fromhex("3A 00 00 00 00 00 00 01"), dlc=8, rx_utc=r61_recent)
+    buf_r61.record_frame(
+        0x300,
+        _build_a_thermal_bytes(temp_raw=267, a_state=1, alive_cnt=1),
+        dlc=8,
+        rx_utc=now - timedelta(seconds=65),
+    )
+    buf_r61.record_frame(
+        0x300,
+        _build_a_thermal_bytes(temp_raw=268, a_state=1, alive_cnt=2),
+        dlc=8,
+        rx_utc=now - timedelta(seconds=61),
+    )
+    buf_r61.record_frame(
+        0x300,
+        _build_a_thermal_bytes(temp_raw=268, a_state=1, alive_cnt=3),
+        dlc=8,
+        rx_utc=r61_recent,
+    )
+    buf_r61.record_frame(0x340, _build_b_fan_bytes(alive_cnt=1), dlc=8, rx_utc=r61_recent)
+    srv_r61, wrk_r61, url_r61 = _start_test_collector(
+        buf_r61, UartCollectorBuffer(discard_initial_partial=False)
+    )
+    try:
+        spec = build_live_specification(Settings(_env_file=None, live_specification="aide_ecu"))
+        assert isinstance(spec, LiveAideEcuSpecification)
+        prov = HttpHardwareProvider(base_url=url_r61, specification=spec)
+        ev = [prov.read(call, None) for call in prov.plan(None)]  # type: ignore[arg-type]
+        findings = evaluate_live_aide_ecu(ev, spec)
+        stuck = [item for item in findings if item.code == "BOARD_A_TEMP_STUCK"]
+        assert len(stuck) == 1
+        assert stuck[0].severity == "warning"
+
+        buf_r61.record_frame(
+            0x300,
+            _build_a_thermal_bytes(temp_raw=269, a_state=1, alive_cnt=4),
+            dlc=8,
+            rx_utc=now - timedelta(milliseconds=5),
+        )
+        ev_recovered = [prov.read(call, None) for call in prov.plan(None)]  # type: ignore[arg-type]
+        codes_recovered = {item.code for item in evaluate_live_aide_ecu(ev_recovered, spec)}
+        assert "BOARD_A_TEMP_STUCK" not in codes_recovered
+    finally:
+        srv_r61.shutdown()
+        srv_r61.server_close()
+        wrk_r61.join(timeout=2)
+
+    custom_spec = build_live_specification(
+        Settings(
+            _env_file=None,
+            live_specification="aide_ecu",
+            aide_temp_runtime_stuck_timeout_ms=45000,
+            aide_temp_test_stuck_timeout_ms=12000,
+        )
+    )
+    assert isinstance(custom_spec, LiveAideEcuSpecification)
+    assert custom_spec.temp_runtime_stuck_timeout_ms == 45000.0
+    assert custom_spec.temp_test_stuck_timeout_ms == 12000.0
