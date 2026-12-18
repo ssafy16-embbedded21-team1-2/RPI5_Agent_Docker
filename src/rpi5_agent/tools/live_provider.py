@@ -29,7 +29,10 @@ _AIDE_CAPTURE_TARGETS: dict[str, tuple[str, tuple[str, ...]]] = {
             "fault_flags",
         ),
     ),
-    "b_fan_status": ("board_b", ("fan_rpm", "duty_actual", "fan_state", "fault_code")),
+    "b_fan_status": (
+        "board_b",
+        ("fan_rpm", "duty_actual", "fan_state", "fault_code", "vs_mv", "vs_valid"),
+    ),
 }
 
 
@@ -435,6 +438,10 @@ class HttpHardwareProvider:
         if is_aide and call.target == "a_thermal_status" and valid_frame:
             field_validity = {
                 "temp_degc": decoded_dict.get("temp_valid"),
+            }
+        elif is_aide and call.target == "b_fan_status" and valid_frame:
+            field_validity = {
+                "vs_mv": decoded_dict.get("vs_valid"),
             }
         return ToolResult(
             tool=call.tool,

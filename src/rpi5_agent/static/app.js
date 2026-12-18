@@ -788,6 +788,16 @@
     $("board-b-duty").textContent = dutyActual !== null ? `${dutyActual}%` : "--%";
     $("board-b-duty-bar").style.width = `${dutyActual !== null ? Math.min(100, Math.max(0, dutyActual)) : 0}%`;
 
+    if ($("board-b-vs")) {
+      if (fData.vs_valid === false) {
+        $("board-b-vs").textContent = "무효 (0xFFFF)";
+      } else if (typeof fData.vs_mv === "number") {
+        $("board-b-vs").textContent = `${(fData.vs_mv / 1000).toFixed(2)} V (${fData.vs_mv} mV)`;
+      } else {
+        $("board-b-vs").textContent = "--";
+      }
+    }
+
     const bFaultWrap = $("board-b-faults");
     bFaultWrap.replaceChildren();
     const fCode = typeof fData.fault_code === "number" ? fData.fault_code : null;

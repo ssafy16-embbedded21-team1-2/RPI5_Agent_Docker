@@ -78,6 +78,8 @@ class LiveFanStatusData(LiveCanCaptureData):
     duty_actual: int = Field(ge=0, le=100)
     fan_state: int = Field(ge=0, le=5)
     fault_code: int = Field(ge=0, le=255)
+    vs_mv: int | None = Field(default=None, ge=0, le=65534)
+    vs_valid: bool | None = None
 
 
 class LiveUartData(DecodedData):
@@ -713,6 +715,16 @@ def _assess_board_b_semantics(
                 "FAN_STATE_FAULT_UNSPECIFIED",
                 "보드 B가 FAULT 상태이지만 상세 fault_code가 0x00입니다.",
                 "error",
+            )
+        )
+
+    if fan.vs_valid is False:
+        findings.append(
+            finding(
+                "BOARD_B_VS_INVALID",
+                "보드 B 팬 공급전압(vs_mv)이 무효값(0xFFFF)입니다. "
+                "ADC 보정 실패 또는 6.6 V 이상 포화가 의심됩니다.",
+                "warning",
             )
         )
 

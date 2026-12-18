@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RPi 5 Diagnostic Console</title>
-  <link rel="stylesheet" href="/static/styles.css?v=0.1.5" />
+  <link rel="stylesheet" href="/static/styles.css?v=0.1.6" />
 </head>
 <body>
   <header class="topbar">
@@ -164,6 +164,10 @@
           <div id="board-b-duty-bar" class="meter-fill accent-secondary" style="width: 0%"></div>
         </div>
         <div class="kv-list">
+          <div class="kv-row">
+            <span>팬 전원 전압 (B5~6)</span>
+            <span id="board-b-vs" class="mono text-sm">--</span>
+          </div>
           <div class="kv-row">
             <span>팬 고장 코드 (B4)</span>
             <div id="board-b-faults" class="chip-wrap"></div>
@@ -446,6 +450,6 @@
     </details>
   </main>
 
-  <script src="/static/app.js?v=0.1.5" defer></script>
+  <script src="/static/app.js?v=0.1.6" defer></script>
 </body>
 </html>

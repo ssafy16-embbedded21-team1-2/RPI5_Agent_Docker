@@ -120,6 +120,7 @@ BOARD_B_A_FAN_CMD_CAN_ID = 0x100
 BOARD_B_A_THERMAL_STATUS_CAN_ID = 0x300
 BOARD_B_FAN_STATUS_CAN_ID = 0x340
 TEMP_AMBIENT_INVALID_RAW = 0x7FFF
+VS_MV_INVALID_RAW = 0xFFFF
 
 GPIO_PROBE_SLOTS: dict[str, dict[str, Any]] = {
     "hall_pulse": {
@@ -324,6 +325,9 @@ def parse_b_fan_status_frame(
         duty_actual = raw[2]
         fan_state = raw[3]
         fault_code = raw[4]
+        vs_raw = int.from_bytes(raw[5:7], "little", signed=False)
+        vs_valid = vs_raw != VS_MV_INVALID_RAW
+        vs_mv = vs_raw if vs_valid else None
         alive_counter = raw[7]
         if 0 <= duty_actual <= 100 and fan_state <= 5:
             return {
@@ -333,6 +337,8 @@ def parse_b_fan_status_frame(
                 "duty_actual": duty_actual,
                 "fan_state": fan_state,
                 "fault_code": fault_code,
+                "vs_mv": vs_mv,
+                "vs_valid": vs_valid,
                 "alive_counter": alive_counter,
             }
     return {
@@ -342,6 +348,8 @@ def parse_b_fan_status_frame(
         "duty_actual": None,
         "fan_state": None,
         "fault_code": None,
+        "vs_mv": None,
+        "vs_valid": False,
         "alive_counter": None,
     }
 

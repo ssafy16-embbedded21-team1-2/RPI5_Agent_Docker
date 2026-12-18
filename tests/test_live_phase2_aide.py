@@ -88,10 +88,14 @@ def _build_b_fan_bytes(
     duty_actual: int = 58,
     fan_state: int = 2,
     fault_code: int = 0,
+    vs_mv: int = 0,
     alive_cnt: int = 7,
 ) -> bytes:
-    return fan_rpm.to_bytes(2, "little", signed=False) + bytes(
-        [duty_actual, fan_state, fault_code, 0, 0, alive_cnt]
+    return (
+        fan_rpm.to_bytes(2, "little", signed=False)
+        + bytes([duty_actual, fan_state, fault_code])
+        + vs_mv.to_bytes(2, "little", signed=False)
+        + bytes([alive_cnt])
     )
 
 
@@ -171,6 +175,8 @@ def test_parse_phase2_reference_frames_and_boundary_rejections():
         "duty_actual": 60,
         "fan_state": 2,
         "fault_code": 0,
+        "vs_mv": 0,
+        "vs_valid": True,
         "alive_counter": 7,
     }
     parsed_failsafe = parse_b_fan_status_frame(0x340, _build_b_fan_bytes(fan_state=5), dlc=8)
@@ -940,7 +946,7 @@ def test_aide_failsafe_state_and_bus_off_bitmask_and_capabilities():
         caps = client.get("/capabilities").json()
         assert caps["aide_b_fault_encoding"] == "bitmask"
         root_html = client.get("/").text
-        assert "/static/app.js?v=0.1.5" in root_html
+        assert "/static/app.js?v=0.1.6" in root_html
 
 
 def test_aide_board_a_temp_initial_stuck_30s_and_recovery():
@@ -1033,3 +1039,56 @@ def test_aide_board_a_temp_initial_stuck_30s_and_recovery():
     )
     assert isinstance(custom_spec, LiveAideEcuSpecification)
     assert custom_spec.temp_initial_stuck_timeout_ms == 15000.0
+
+
+def test_aide_board_b_vs_mv_decoding_and_invalid_sentinel():
+    parsed_4998 = parse_b_fan_status_frame(
+        0x340, _build_b_fan_bytes(fan_rpm=3200, duty_actual=100, vs_mv=4998), dlc=8
+    )
+    assert parsed_4998["valid"] is True
+    assert parsed_4998["vs_mv"] == 4998
+    assert parsed_4998["vs_valid"] is True
+
+    parsed_zero = parse_b_fan_status_frame(0x340, _build_b_fan_bytes(vs_mv=0), dlc=8)
+    assert parsed_zero["vs_mv"] == 0
+    assert parsed_zero["vs_valid"] is True
+
+    parsed_invalid = parse_b_fan_status_frame(0x340, _build_b_fan_bytes(vs_mv=0xFFFF), dlc=8)
+    assert parsed_invalid["valid"] is True
+    assert parsed_invalid["vs_mv"] is None
+    assert parsed_invalid["vs_valid"] is False
+
+    now = datetime.now(UTC)
+    ts = now - timedelta(milliseconds=20)
+    buf = CanCollectorBuffer()
+    buf.record_frame(0x100, bytes.fromhex("3A 00 00 00 00 00 00 01"), dlc=8, rx_utc=ts)
+    buf.record_frame(0x300, _build_a_thermal_bytes(alive_cnt=1), dlc=8, rx_utc=ts)
+    buf.record_frame(
+        0x340,
+        _build_b_fan_bytes(fan_rpm=0, duty_actual=58, vs_mv=0xFFFF, alive_cnt=1),
+        dlc=8,
+        rx_utc=ts,
+    )
+    srv, wrk, url = _start_test_collector(buf, UartCollectorBuffer(discard_initial_partial=False))
+    try:
+        spec = LiveAideEcuSpecification(b_fault_encoding="bitmask")
+        provider = HttpHardwareProvider(base_url=url, specification=spec)
+        ev = [provider.read(call, None) for call in provider.plan(None)]  # type: ignore[arg-type]
+        fan_ev = [item for item in ev if item.target == "b_fan_status"][0]
+        assert fan_ev.field_validity == {"vs_mv": False}
+        assert fan_ev.data["vs_mv"] is None
+        assert fan_ev.data["vs_valid"] is False
+
+        findings = evaluate_live_aide_ecu(ev, spec)
+        vs_findings = [item for item in findings if item.code == "BOARD_B_VS_INVALID"]
+        assert len(vs_findings) == 1
+        assert vs_findings[0].severity == "warning"
+
+        payload = build_model_payload(ev, findings)
+        fan_payload = [item for item in payload["evidence"] if item["target"] == "b_fan_status"][0]
+        assert fan_payload["data"]["vs_valid"] is False
+        assert fan_payload["data"]["vs_mv"] is None
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        wrk.join(timeout=2)

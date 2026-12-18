@@ -53,6 +53,8 @@ DATA_FIELDS = {
         "duty_actual",
         "fan_state",
         "fault_code",
+        "vs_mv",
+        "vs_valid",
     },
     "gateway.snapshot": {
         "gateway_age_ms",
