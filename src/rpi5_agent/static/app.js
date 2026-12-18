@@ -29,9 +29,9 @@
   };
 
   const THERMAL_STATE_MAP = {
-    0: { text: "0 · 정상 (<45°C)", tone: "ok" },
-    1: { text: "1 · 경고 (45~55°C)", tone: "warn" },
-    2: { text: "2 · 과온 (≥55°C)", tone: "warn" },
+    0: { text: "0 · 정상 (NORMAL)", tone: "ok" },
+    1: { text: "1 · 경고 (WARNING)", tone: "warn" },
+    2: { text: "2 · 과온 (OVER_TEMP)", tone: "warn" },
     3: { text: "3 · 불명 (센서 무효)", tone: "err" },
   };
 

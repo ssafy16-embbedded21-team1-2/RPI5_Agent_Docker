@@ -946,7 +946,7 @@ def test_aide_failsafe_state_and_bus_off_bitmask_and_capabilities():
         caps = client.get("/capabilities").json()
         assert caps["aide_b_fault_encoding"] == "bitmask"
         root_html = client.get("/").text
-        assert "/static/app.js?v=0.1.6" in root_html
+        assert "/static/app.js?v=0.1.7" in root_html
 
 
 def test_aide_board_a_temp_initial_stuck_30s_and_recovery():
@@ -1092,3 +1092,114 @@ def test_aide_board_b_vs_mv_decoding_and_invalid_sentinel():
         srv.shutdown()
         srv.server_close()
         wrk.join(timeout=2)
+
+
+def test_aide_board_a_init_temp_invalid_exempt_and_updated_messages():
+    now = datetime.now(UTC)
+    ts = now - timedelta(milliseconds=20)
+
+    # 1. a_state=0 (INIT), temp=0x7FFF, thermal_state=3, fault_flags=0 -> no BOARD_A_TEMP_INVALID
+    buf_init = CanCollectorBuffer()
+    buf_init.record_frame(0x100, bytes.fromhex("64 00 00 00 00 00 00 01"), dlc=8, rx_utc=ts)
+    buf_init.record_frame(
+        0x300,
+        _build_a_thermal_bytes(
+            temp_raw=0x7FFF,
+            duty_target=100,
+            a_state=0,
+            thermal_state=3,
+            fault_flags=0x00,
+            alive_cnt=1,
+        ),
+        dlc=8,
+        rx_utc=ts,
+    )
+    buf_init.record_frame(0x340, _build_b_fan_bytes(alive_cnt=1), dlc=8, rx_utc=ts)
+    srv_i, wrk_i, url_i = _start_test_collector(
+        buf_init, UartCollectorBuffer(discard_initial_partial=False)
+    )
+    try:
+        spec = LiveAideEcuSpecification(b_fault_encoding="bitmask")
+        provider_i = HttpHardwareProvider(base_url=url_i, specification=spec)
+        ev_i = [provider_i.read(call, None) for call in provider_i.plan(None)]  # type: ignore[arg-type]
+        codes_i = {item.code for item in evaluate_live_aide_ecu(ev_i, spec)}
+        assert "BOARD_A_INIT_STATE" in codes_i
+        assert "BOARD_A_TEMP_INVALID" not in codes_i
+    finally:
+        srv_i.shutdown()
+        srv_i.server_close()
+        wrk_i.join(timeout=2)
+
+    # 2. a_state=1 (NORMAL), temp=0x7FFF, thermal_state=3, fault_flags=0 -> BOARD_A_TEMP_INVALID
+    buf_norm = CanCollectorBuffer()
+    buf_norm.record_frame(0x100, bytes.fromhex("3A 00 00 00 00 00 00 01"), dlc=8, rx_utc=ts)
+    buf_norm.record_frame(
+        0x300,
+        _build_a_thermal_bytes(
+            temp_raw=0x7FFF,
+            duty_target=58,
+            a_state=1,
+            thermal_state=3,
+            fault_flags=0x00,
+            alive_cnt=1,
+        ),
+        dlc=8,
+        rx_utc=ts,
+    )
+    buf_norm.record_frame(0x340, _build_b_fan_bytes(alive_cnt=1), dlc=8, rx_utc=ts)
+    srv_n, wrk_n, url_n = _start_test_collector(
+        buf_norm, UartCollectorBuffer(discard_initial_partial=False)
+    )
+    try:
+        spec = LiveAideEcuSpecification(b_fault_encoding="bitmask")
+        provider_n = HttpHardwareProvider(base_url=url_n, specification=spec)
+        ev_n = [provider_n.read(call, None) for call in provider_n.plan(None)]  # type: ignore[arg-type]
+        codes_n = {item.code for item in evaluate_live_aide_ecu(ev_n, spec)}
+        assert "BOARD_A_TEMP_INVALID" in codes_n
+    finally:
+        srv_n.shutdown()
+        srv_n.server_close()
+        wrk_n.join(timeout=2)
+
+    # 3. THERMAL_STATE_OVER_TEMP omits 55°C and FAN_FAULT_CAN_BUS_OFF mentions 50프레임
+    buf_msg = CanCollectorBuffer()
+    buf_msg.record_frame(0x100, bytes.fromhex("64 00 00 00 00 00 00 01"), dlc=8, rx_utc=ts)
+    buf_msg.record_frame(
+        0x300,
+        _build_a_thermal_bytes(
+            temp_raw=305,
+            duty_target=100,
+            a_state=1,
+            thermal_state=2,
+            fault_flags=0x00,
+            alive_cnt=1,
+        ),
+        dlc=8,
+        rx_utc=ts,
+    )
+    buf_msg.record_frame(
+        0x340,
+        _build_b_fan_bytes(
+            fan_rpm=3000, duty_actual=100, fan_state=2, fault_code=0x08, alive_cnt=1
+        ),
+        dlc=8,
+        rx_utc=ts,
+    )
+    srv_m, wrk_m, url_m = _start_test_collector(
+        buf_msg, UartCollectorBuffer(discard_initial_partial=False)
+    )
+    try:
+        spec = LiveAideEcuSpecification(b_fault_encoding="bitmask")
+        provider_m = HttpHardwareProvider(base_url=url_m, specification=spec)
+        ev_m = [provider_m.read(call, None) for call in provider_m.plan(None)]  # type: ignore[arg-type]
+        findings_m = evaluate_live_aide_ecu(ev_m, spec)
+        over_temp = [item for item in findings_m if item.code == "THERMAL_STATE_OVER_TEMP"]
+        bus_off = [item for item in findings_m if item.code == "FAN_FAULT_CAN_BUS_OFF"]
+        assert len(over_temp) == 1
+        assert "55°C" not in over_temp[0].message
+        assert len(bus_off) == 1
+        assert "50프레임" in bus_off[0].message
+    finally:
+        srv_m.shutdown()
+        srv_m.server_close()
+        wrk_m.join(timeout=2)

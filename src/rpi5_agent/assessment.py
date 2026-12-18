@@ -481,7 +481,11 @@ _BOARD_B_FAULT_BITS: tuple[tuple[int, str, str], ...] = (
         "보드 B가 냉각팬 회전수 편차 고장(RPM_DEVIATION)을 보고했습니다.",
     ),
     (0x04, "FAN_FAULT_CMD_TIMEOUT", "보드 B가 팬 명령 수신 타임아웃(CMD_TIMEOUT)을 보고했습니다."),
-    (0x08, "FAN_FAULT_CAN_BUS_OFF", "보드 B가 CAN Bus-Off 고장(CAN_BUS_OFF)을 보고했습니다."),
+    (
+        0x08,
+        "FAN_FAULT_CAN_BUS_OFF",
+        "보드 B가 CAN Bus-Off 고장(CAN_BUS_OFF, 복구 후 50프레임·약 5초간 유지)을 보고했습니다.",
+    ),
 )
 
 
@@ -622,8 +626,7 @@ def _assess_board_a_semantics(
         findings.append(
             finding(
                 "THERMAL_STATE_OVER_TEMP",
-                "보드 A 열관리 상태가 과온(OVER_TEMP, 55°C 이상) 구간입니다. "
-                "센서 고장과 구분합니다.",
+                "보드 A 열관리 상태가 과온(OVER_TEMP) 구간입니다. 센서 고장과 구분합니다.",
             )
         )
 
@@ -631,7 +634,11 @@ def _assess_board_a_semantics(
         if thermal.fault_flags & mask:
             findings.append(finding(code, message, severity))
 
-    if (thermal.thermal_state == 3 or not thermal.temp_valid) and not (thermal.fault_flags & 0x01):
+    if (
+        thermal.a_state != 0
+        and (thermal.thermal_state == 3 or not thermal.temp_valid)
+        and not (thermal.fault_flags & 0x01)
+    ):
         findings.append(
             finding(
                 "BOARD_A_TEMP_INVALID",
