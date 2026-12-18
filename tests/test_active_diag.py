@@ -83,10 +83,11 @@ def test_active_diag_spec_and_settings_validation() -> None:
             colliding.validate_against_aide_spec(AIDE_ECU_SPECIFICATION)
 
     # Settings defaults & hex padding parsing.
-    default_settings = Settings()
+    default_settings = Settings(_env_file=None)
     assert build_active_diag_specification(default_settings) is ACTIVE_DIAG_SPECIFICATION
 
     settings = Settings(
+        _env_file=None,
         live_specification="aide_ecu",
         active_diag_enabled=True,
         active_diag_protocol="uds_isotp",
@@ -100,6 +101,7 @@ def test_active_diag_spec_and_settings_validation() -> None:
     assert built.data_endianness == "big"
 
     bad_settings = Settings(
+        _env_file=None,
         live_specification="aide_ecu",
         active_diag_enabled=True,
         active_diag_board_b_rx_can_id="0x340",
