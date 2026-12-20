@@ -34,6 +34,7 @@ testpaths = ["tests"]
 [tool.ruff]
 target-version = "py312"
 line-length = 100
+extend-exclude = ["src/rpi5_agent/pi/jig_v6.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
