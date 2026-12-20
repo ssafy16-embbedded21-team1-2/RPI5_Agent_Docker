@@ -25,6 +25,9 @@ from rpi5_agent.models import (
     LLMTarget,
     Scenario,
 )
+from rpi5_agent.pin_chat import router as pin_chat_router
+from rpi5_agent.pin_diag import PinRunner
+from rpi5_agent.pin_diag import router as pin_diag_router
 from rpi5_agent.specification import FIXTURE_SPECIFICATION, HW_TEST_SPECIFICATION
 from rpi5_agent.tools.collection import EvidenceProvider, allowed_tools
 from rpi5_agent.tools.live_provider import HttpHardwareProvider
@@ -63,6 +66,7 @@ def create_app(
         if config.llm_enabled and model is None:
             model = RoutedSummarizer(config)
         app.state.settings = config
+        app.state.pin_runner = PinRunner(config)
         app.state.provider = effective_provider
         app.state.active_diag_spec = build_active_diag_specification(config)
         app.state.mode = getattr(effective_provider, "mode", "fixture")
@@ -82,10 +86,13 @@ def create_app(
         try:
             yield
         finally:
+            app.state.pin_runner.close()
             app.state.diag_logger.close()
 
     app = FastAPI(title="RPi 5 Diagnostic Agent", version="0.1.0", lifespan=lifespan)
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+    app.include_router(pin_diag_router)
+    app.include_router(pin_chat_router)
 
     @app.get("/", include_in_schema=False)
     def dashboard() -> FileResponse:
