@@ -211,18 +211,14 @@ def chat(request: Request, body: ChatRequest) -> dict:
             result = client.chat.completions.create(
                 model=model,
                 messages=messages,
-                max_tokens=settings.pin_chat_max_tokens,
+                max_completion_tokens=settings.pin_chat_max_tokens,
             )
         except APIStatusError as exc:
-            error_text = str(exc).lower()
-            if exc.status_code == 400 and (
-                "max_completion_tokens" in error_text
-                or ("max_tokens" in error_text and "unsupported" in error_text)
-            ):
+            if exc.status_code == 400:
                 result = client.chat.completions.create(
                     model=model,
                     messages=messages,
-                    max_completion_tokens=settings.pin_chat_max_tokens,
+                    max_tokens=settings.pin_chat_max_tokens,
                 )
             else:
                 raise

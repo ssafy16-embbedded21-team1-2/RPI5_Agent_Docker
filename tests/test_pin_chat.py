@@ -49,22 +49,10 @@ def mock_model(monkeypatch, tmp_path):
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             requests.append((self.path, self.headers, body))
-            if reply.get("reject_max_tokens") and "max_tokens" in body:
-                err = json.dumps(
-                    {
-                        "error": {
-                            "message": (
-                                "Unsupported parameter: 'max_tokens' is not supported "
-                                "with this model. Use 'max_completion_tokens' instead."
-                            )
-                        }
-                    }
-                ).encode()
+            if reply.get("reject_max_completion_tokens") and "max_completion_tokens" in body:
                 self.send_response(400)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(err)))
+                self.send_header("Content-Length", "0")
                 self.end_headers()
-                self.wfile.write(err)
                 return
             self.respond(
                 {
@@ -154,8 +142,8 @@ def test_models_chat_and_automatic_context(mock_model):
         )
         assert headers["User-Agent"] == "jig-test"
     payload = requests[1][2]
-    assert set(payload) == {"model", "messages", "max_tokens"}
-    assert payload["max_tokens"] == 5000
+    assert set(payload) == {"model", "messages", "max_completion_tokens"}
+    assert payload["max_completion_tokens"] == 5000
     system, user = payload["messages"]
     assert user == QUESTION["messages"][0]
     assert system["role"] == "system"
@@ -257,7 +245,7 @@ def test_empty_answer_explains_token_limit(mock_model, content):
         response = client.post(CHAT, json=QUESTION)
         assert response.status_code == 502
         assert response.json()["detail"] == "답변이 길이 제한에 걸렸습니다. 다시 질문해 주세요."
-        assert requests[0][2]["max_tokens"] == 2048
+        assert requests[0][2]["max_completion_tokens"] == 2048
         reply["message"]["content"] = "확인한 결과입니다."
         assert client.post(CHAT, json=QUESTION).json()["content"] == "확인한 결과입니다."
 
@@ -365,15 +353,15 @@ def test_chat_refreshes_running_context_and_scrubs_question(mock_model, monkeypa
         )
 
 
-def test_chat_retries_with_max_completion_tokens_on_400(mock_model):
+def test_chat_retries_with_max_tokens_on_400(mock_model):
     settings, requests, reply = mock_model
-    reply["reject_max_tokens"] = True
+    reply["reject_max_completion_tokens"] = True
     with TestClient(create_app(settings)) as client:
         response = client.post(CHAT, json=QUESTION)
     assert response.status_code == 200
     assert response.json()["content"] == "설명입니다."
     assert len(requests) == 2
-    assert "max_tokens" in requests[0][2]
-    assert "max_completion_tokens" in requests[1][2]
-    assert "max_tokens" not in requests[1][2]
-    assert requests[1][2]["max_completion_tokens"] == settings.pin_chat_max_tokens
+    assert "max_completion_tokens" in requests[0][2]
+    assert "max_tokens" in requests[1][2]
+    assert "max_completion_tokens" not in requests[1][2]
+    assert requests[1][2]["max_tokens"] == settings.pin_chat_max_tokens
