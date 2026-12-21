@@ -95,14 +95,14 @@ def test_build_model_payload_attaches_manual_hints_within_budget():
 
 
 def test_model_explanation_next_check_extended_and_hypothesis_kept():
-    ok = ModelExplanation(hypothesis="가" * 50, next_check="나" * 100)
+    ok = ModelExplanation(hypothesis="가" * 50, next_check="나" * 140)
     assert len(ok.hypothesis) == 50
-    assert len(ok.next_check) == 100
+    assert len(ok.next_check) == 140
 
     with pytest.raises(ValidationError):
         ModelExplanation(hypothesis="가" * 51, next_check="점검하세요.")
     with pytest.raises(ValidationError):
-        ModelExplanation(hypothesis="원인 후보", next_check="나" * 101)
+        ModelExplanation(hypothesis="원인 후보", next_check="나" * 141)
 
 
 def test_diagnose_returns_manual_references_without_llm():

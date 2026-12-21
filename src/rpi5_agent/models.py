@@ -152,7 +152,7 @@ class ModelExplanation(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
 
     hypothesis: str = Field(min_length=1, max_length=50)
-    next_check: str = Field(min_length=1, max_length=100)
+    next_check: str = Field(min_length=1, max_length=140)
 
     @field_validator("hypothesis", "next_check")
     @classmethod

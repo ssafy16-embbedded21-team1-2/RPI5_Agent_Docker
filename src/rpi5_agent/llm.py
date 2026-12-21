@@ -165,7 +165,8 @@ class ChatSummarizer:
                     intro + "hypothesis(원인 후보), next_check(추가 확인) "
                     "두 필드만 가진 JSON을 출력하세요. "
                     "hypothesis는 한국어 한 문장 50자 이내, "
-                    "next_check는 한국어 한 문장 100자 이내의 단일 행으로 작성하세요. "
+                    "next_check는 한국어 완결된 한 문장(권장 80~110자, 최대 140자 이내)의 "
+                    "단일 행으로 작성하세요. "
                     "입력된 findings의 warning·error 항목과 evidence 수치만 근거로 삼아 "
                     + check_targets
                     + "manual_hints가 제공되면 그 안의 핀 번호·정상 범위·문서 출처를 우선 인용해 "
