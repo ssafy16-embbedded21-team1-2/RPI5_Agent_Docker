@@ -946,7 +946,7 @@ def test_aide_failsafe_state_and_bus_off_bitmask_and_capabilities():
         caps = client.get("/capabilities").json()
         assert caps["aide_b_fault_encoding"] == "bitmask"
         root_html = client.get("/").text
-        assert "/static/app.js?v=0.1.8" in root_html
+        assert "/static/app.js?v=0.1.9" in root_html
 
 
 def test_aide_board_a_temp_initial_stuck_30s_and_recovery():

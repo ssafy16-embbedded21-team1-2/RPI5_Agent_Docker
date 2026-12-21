@@ -905,6 +905,45 @@
     }
   }
 
+  function renderManualReferences(refs) {
+    const box = $("ai-manual-refs-box");
+    const list = $("ai-manual-refs-list");
+    if (!box || !list) return;
+    list.replaceChildren();
+    if (!Array.isArray(refs) || refs.length === 0) {
+      box.classList.add("hidden");
+      return;
+    }
+    box.classList.remove("hidden");
+    for (const ref of refs) {
+      const card = el("div", "manual-ref-card");
+      const head = el("div", "manual-ref-head");
+      head.append(el("span", "manual-ref-board", ref.board || "-"));
+      if (ref.source) {
+        head.append(makePill(`참고: ${ref.source}`, "muted"));
+      }
+      card.appendChild(head);
+      if (Array.isArray(ref.pins) && ref.pins.length > 0) {
+        const pinsRow = el("div", "manual-ref-pins");
+        for (const pin of ref.pins) {
+          pinsRow.appendChild(el("span", "pin-chip mono", pin));
+        }
+        card.appendChild(pinsRow);
+      }
+      if (ref.expected) {
+        card.appendChild(el("p", "manual-ref-expected", `정상 기준: ${ref.expected}`));
+      }
+      if (Array.isArray(ref.check_steps) && ref.check_steps.length > 0) {
+        const ul = el("ul", "manual-ref-steps");
+        for (const step of ref.check_steps) {
+          ul.appendChild(el("li", "", step));
+        }
+        card.appendChild(ul);
+      }
+      list.appendChild(card);
+    }
+  }
+
   function renderAiSection(diag, wasExplicitLlmCall) {
     if (!wasExplicitLlmCall && diag.llm_status === "disabled") {
       return;
@@ -1046,6 +1085,7 @@
       renderFindings(diag.findings || []);
       updateGpioWiringHint(diag.findings || []);
       renderGpioEvidenceReadouts(diag.evidence || []);
+      renderManualReferences(diag.manual_references || []);
       renderAiSection(diag, useLlm);
       $("raw-json-pre").textContent = JSON.stringify(diag, null, 2);
       recordTransitionsFromDiagnosis(diag);

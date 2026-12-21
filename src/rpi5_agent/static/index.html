@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RPi 5 Diagnostic Console</title>
-  <link rel="stylesheet" href="/static/styles.css?v=0.1.8" />
+  <link rel="stylesheet" href="/static/styles.css?v=0.1.9" />
 </head>
 <body>
   <header class="topbar">
@@ -427,6 +427,11 @@
             <p id="ai-next-check" class="ai-text">-</p>
           </div>
         </div>
+
+        <div id="ai-manual-refs-box" class="manual-refs-box hidden">
+          <span class="ai-label">보드 매뉴얼 참고 지침 (구조화 KB)</span>
+          <div id="ai-manual-refs-list" class="manual-refs-list"></div>
+        </div>
       </article>
     </section>
 
@@ -451,6 +456,6 @@
     </details>
   </main>
 
-  <script src="/static/app.js?v=0.1.8" defer></script>
+  <script src="/static/app.js?v=0.1.9" defer></script>
 </body>
 </html>

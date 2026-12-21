@@ -1,0 +1,151 @@
+{
+  "schema_version": "aide-ecu-manual-kb-v1",
+  "cards": [
+    {
+      "card_id": "board_a_bmp280_sensor",
+      "codes": [
+        "BOARD_A_FAULT_TEMP_SENSOR",
+        "BOARD_A_TEMP_INVALID",
+        "BOARD_A_FAILSAFE_ACTIVE"
+      ],
+      "board": "보드 A (NUCLEO-F103RB)",
+      "pins": [
+        "PB8 (I2C1_SCL / D15)",
+        "PB9 (I2C1_SDA / D14)",
+        "3.3 V",
+        "GND"
+      ],
+      "expected": "7-bit I2C 주소 0x76, Chip ID 0x58, 100 kHz 통신, 정상 온도 응답",
+      "check_steps": [
+        "PB8(SCL)·PB9(SDA) 배선 접촉 및 3.3 V/GND 전원 공급을 확인하세요.",
+        "I2C 주소 0x76 응답과 Chip ID 0x58(SDO 미연결 기준)을 점검하세요."
+      ],
+      "source": "UM1724 · Cdd_Bmp280_Cfg.h"
+    },
+    {
+      "card_id": "board_a_bmp280_stuck",
+      "codes": [
+        "BOARD_A_TEMP_INITIAL_STUCK",
+        "BOARD_A_TEMP_STUCK"
+      ],
+      "board": "보드 A (NUCLEO-F103RB)",
+      "pins": [
+        "PB8 (I2C1_SCL / D15)",
+        "PB9 (I2C1_SDA / D14)",
+        "3.3 V"
+      ],
+      "expected": "alive_cnt 진행 중 온도 갱신(0.1 °C 단위), I2C1 100 kHz 정상 응답",
+      "check_steps": [
+        "PB8/PB9 9클럭 버스 클리어 및 0x76 응답 복구 여부를 확인하세요.",
+        "F-10 고장 주입(fault stuck) 해제 여부와 BMP280 3.3 V 전원을 점검하세요."
+      ],
+      "source": "Cdd_Bmp280.c · BMP280 Datasheet"
+    },
+    {
+      "card_id": "board_a_thermal_curve",
+      "codes": [
+        "THERMAL_STATE_WARNING",
+        "THERMAL_STATE_OVER_TEMP",
+        "BOARD_A_FAILSAFE_DUTY_VIOLATION"
+      ],
+      "board": "보드 A (NUCLEO-F103RB)",
+      "pins": [
+        "PB8 (I2C1_SCL / D15)",
+        "PB9 (I2C1_SDA / D14)"
+      ],
+      "expected": "시연 곡선: 27.0 °C(60%), 28.5 °C(70% 경고), 30.0 °C(100% 과온)",
+      "check_steps": [
+        "센서 주변 열원 유무와 보드 B 실제 팬 가속(100% 도달) 여부를 확인하세요.",
+        "FAILSAFE 상태에서 목표 듀티 100% 명령 송신 여부를 대조하세요."
+      ],
+      "source": "ThermalCtrl_Cfg.h"
+    },
+    {
+      "card_id": "board_b_fan_pwm_hall",
+      "codes": [
+        "FAN_FAULT_NO_ROTATION",
+        "FAN_FAULT_RPM_DEVIATION",
+        "GPIO_HALL_PULSE_ABSENT_CONFIRMED",
+        "GPIO_HALL_PULSE_PRESENT_BOARD_B_MISMATCH"
+      ],
+      "board": "보드 B (NUCLEO-F103RB)",
+      "pins": [
+        "PA8 (TIM1_CH1 / D7 → ULN2003)",
+        "PB6 (TIM4_CH1 / D10 ← A3144E)"
+      ],
+      "expected": "듀티 ≥60% 시 회전 펄스 발생(1 pulse/rev), 최소 엣지 간격 5 ms 이상",
+      "check_steps": [
+        "PA8 PWM 출력·ULN2003 구동단 및 팬 물리 구속 여부를 확인하세요.",
+        "PB6(D10) A3144E 홀 센서 신호선·자석 위치 및 풀업 상태를 점검하세요."
+      ],
+      "source": "Pwm_Cfg.h · Icu_Cfg.h"
+    },
+    {
+      "card_id": "board_b_supply_adc",
+      "codes": [
+        "BOARD_B_VS_INVALID"
+      ],
+      "board": "보드 B (NUCLEO-F103RB)",
+      "pins": [
+        "PA0 (ADC1_IN0 / A0)",
+        "GND"
+      ],
+      "expected": "5 V 분압 입력 0~3.3 V (팬 전원 환산 0~6,600 mV, 0xFFFF는 무효)",
+      "check_steps": [
+        "PA0(A0) 전압분배 저항 연결 및 단선·접촉 불량 여부를 확인하세요.",
+        "멀티미터로 팬 전원 레일이 6.6 V 초과 포화 상태인지 측정하세요."
+      ],
+      "source": "Adc_Cfg.h · UM1724 §6.11"
+    },
+    {
+      "card_id": "classic_can_path",
+      "codes": [
+        "FAN_FAULT_CMD_TIMEOUT",
+        "BOARD_B_FAILSAFE_ACTIVE",
+        "CROSS_BOARD_B_RX_PATH_SUSPECTED",
+        "CROSS_BOARD_A_CMD_ABSENT_CONFIRMED",
+        "BOARD_A_FAULT_FAN_STATUS_TIMEOUT",
+        "CROSS_BOARD_A_RX_PATH_SUSPECTED",
+        "CROSS_BOARD_B_STATUS_ABSENT_CONFIRMED",
+        "A_FAN_CMD_MISSING",
+        "A_THERMAL_STATUS_MISSING",
+        "B_FAN_STATUS_MISSING"
+      ],
+      "board": "보드 A·B / RPi 5 (can0)",
+      "pins": [
+        "PA11 (CAN_RX)",
+        "PA12 (CAN_TX)",
+        "CANH / CANL (MCP2515)"
+      ],
+      "expected": "Classic CAN 500 kbit/s, 양단 120 Ω 종단저항(합성 ~60 Ω), 주기 100 ms",
+      "check_steps": [
+        "전원 차단 상태에서 CANH-CANL 간 합성 저항(~60 Ω)과 배선을 확인하세요.",
+        "수신 이상 측 노드의 트랜시버 전원·PA11/PA12 연결을 점검하세요."
+      ],
+      "source": "RM0008 §24 · CAN 매트릭스"
+    },
+    {
+      "card_id": "classic_can_bus_off",
+      "codes": [
+        "FAN_FAULT_CAN_BUS_OFF",
+        "BOARD_A_FAULT_CAN_BUS_OFF",
+        "LOCAL_ADAPTER_BUS_OFF",
+        "ECU_UART_BUS_OFF",
+        "CAN_BUS_OFF",
+        "CAN_LINK_DOWN"
+      ],
+      "board": "보드 A·B / RPi 5 (can0)",
+      "pins": [
+        "CANH / CANL",
+        "PA11 (CAN_RX)",
+        "PA12 (CAN_TX)"
+      ],
+      "expected": "ERROR-ACTIVE 유지, CANH-CANL 단락 없음, 보드 B 복구 후 50프레임(약 5 s) 래치",
+      "check_steps": [
+        "CANH-CANL 단락/역결선 및 양단 120 Ω 종단저항(~60 Ω)을 점검하세요.",
+        "복구 직후에는 50프레임(약 5초) 동안 고장 비트가 유지되는 정상 래치를 확인하세요."
+      ],
+      "source": "RM0008 §24 · FanCtrl.h"
+    }
+  ]
+}

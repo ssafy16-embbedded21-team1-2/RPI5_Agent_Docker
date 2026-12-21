@@ -4,6 +4,7 @@ import json
 
 from rpi5_agent.errors import SummaryError
 from rpi5_agent.hw_collector import CD74HC4067_PROBE_SLOTS
+from rpi5_agent.manual_kb import build_manual_hints
 from rpi5_agent.models import Finding, ToolError, ToolResult
 from rpi5_agent.specification import (
     AIDE_ECU_SPECIFICATION,
@@ -218,4 +219,9 @@ def build_model_payload(
     # A byte cap is a guard against accidental large inputs, not a token guarantee.
     if len(json.dumps(payload, ensure_ascii=False, allow_nan=False).encode()) > 6000:
         raise SummaryError("evidence_context_too_large")
+    manual_hints = build_manual_hints(findings)
+    if manual_hints:
+        candidate = {**payload, "manual_hints": manual_hints}
+        if len(json.dumps(candidate, ensure_ascii=False, allow_nan=False).encode()) <= 6000:
+            payload = candidate
     return payload

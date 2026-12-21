@@ -138,11 +138,21 @@ class Finding(BaseModel):
     message: str
 
 
+class ManualReference(BaseModel):
+    card_id: str = Field(min_length=1, max_length=64)
+    board: str = Field(min_length=1, max_length=80)
+    pins: list[str] = Field(default_factory=list)
+    expected: str = Field(min_length=1, max_length=200)
+    check_steps: list[str] = Field(default_factory=list)
+    source: str = Field(min_length=1, max_length=120)
+    matched_codes: list[str] = Field(default_factory=list)
+
+
 class ModelExplanation(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
 
     hypothesis: str = Field(min_length=1, max_length=50)
-    next_check: str = Field(min_length=1, max_length=50)
+    next_check: str = Field(min_length=1, max_length=100)
 
     @field_validator("hypothesis", "next_check")
     @classmethod
@@ -198,6 +208,7 @@ class Diagnosis(BaseModel):
     diagnostic_profile: DiagnosticProfile = DiagnosticProfile.PRODUCT
     evidence: list[ToolResult]
     findings: list[Finding]
+    manual_references: list[ManualReference] = Field(default_factory=list)
     summary: str
     llm_status: Literal["disabled", "generated", "unavailable"] = "disabled"
     llm_error: str | None = None

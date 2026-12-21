@@ -6,6 +6,7 @@ from langgraph.graph import END, START, StateGraph
 
 from rpi5_agent.assessment import evaluate as evaluate
 from rpi5_agent.errors import SummaryError
+from rpi5_agent.manual_kb import lookup_manual_references
 from rpi5_agent.models import (
     DiagnoseRequest,
     Diagnosis,
@@ -82,6 +83,7 @@ def build_workflow(
             scenario=None if is_live else state["request"].scenario,
             evidence=state["evidence"],
             findings=state["findings"],
+            manual_references=lookup_manual_references(state["findings"]),
             summary=f"{prefix}\n관측: " + " ".join(item.message for item in state["findings"]),
         )
         if state["request"].use_llm:

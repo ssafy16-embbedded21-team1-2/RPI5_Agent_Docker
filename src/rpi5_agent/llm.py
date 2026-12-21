@@ -164,10 +164,14 @@ class ChatSummarizer:
                 content=(
                     intro + "hypothesis(원인 후보), next_check(추가 확인) "
                     "두 필드만 가진 JSON을 출력하세요. "
-                    "각 값은 한국어 한 문장, 50자 이내의 단일 행으로 작성하세요. "
+                    "hypothesis는 한국어 한 문장 50자 이내, "
+                    "next_check는 한국어 한 문장 100자 이내의 단일 행으로 작성하세요. "
                     "입력된 findings의 warning·error 항목과 evidence 수치만 근거로 삼아 "
                     + check_targets
-                    + "원인은 단정하지 말고 가능성으로 서술하며, 근거가 부족하면 "
+                    + "manual_hints가 제공되면 그 안의 핀 번호·정상 범위·문서 출처를 우선 인용해 "
+                    "구체적 점검 지침을 작성하고, manual_hints에 없는 핀 번호나 수치는 "
+                    "추측하지 마세요. "
+                    "원인은 단정하지 말고 가능성으로 서술하며, 근거가 부족하면 "
                     "'현재 증거만으로 원인을 특정할 수 없습니다.'라고 쓰세요. "
                     "capture_boot_id나 record_build_id가 현재와 다르면 "
                     "과거 부팅/빌드 사건임을 구분하세요."
