@@ -1,6 +1,7 @@
+import json
 from typing import Annotated, Literal
 
-from pydantic import Field, SecretStr, ValidationInfo, field_validator, model_validator
+from pydantic import BaseModel, Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from rpi5_agent.audit_log import DiagLogMode
@@ -20,6 +21,13 @@ from rpi5_agent.specification import (
     LiveHwTestSpecification,
     normalize_standard_can_id,
 )
+
+
+class PinTarget(BaseModel):
+    id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,48}$")
+    label: str = Field(min_length=1, max_length=80)
+    ssh: str = Field(repr=False)
+    key: str = Field(default="", repr=False)
 
 
 class Settings(BaseSettings):
@@ -82,6 +90,24 @@ class Settings(BaseSettings):
     external_llm_response_format: Literal["prompt", "json_object", "json_schema"] = "prompt"
     external_llm_fallback_on_local_failure: bool = True
     auto_prefer_external_for_warnings: bool = True
+
+    pin_diag_runner: Literal["fake", "ssh", "local"] = "fake"
+    pin_diag_ssh_target: str = ""
+    pin_diag_ssh_key: str = ""
+    pin_diag_ssh_connect_timeout: int = Field(default=10, gt=0)
+    pin_diag_targets: Annotated[list[PinTarget], NoDecode] = Field(default_factory=list)
+    pin_diag_state_dir: str = Field(default="data/pin-diag", min_length=1)
+    pin_diag_run_timeout_seconds: float = Field(default=300, gt=0, allow_inf_nan=False)
+    pin_chat_model: str = ""
+    pin_chat_max_tokens: int = Field(default=5000, gt=0)
+    pin_chat_timeout_seconds: float = Field(default=90, gt=0, allow_inf_nan=False)
+
+    @field_validator("pin_diag_targets", mode="before")
+    @classmethod
+    def parse_pin_targets(cls, value: object) -> object:
+        if isinstance(value, str):
+            return json.loads(value) if value.strip() else []
+        return value
 
     @field_validator("bench_gpio_slots", mode="before")
     @classmethod

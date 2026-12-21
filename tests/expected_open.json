@@ -1,0 +1,1030 @@
+{
+ "001": {
+  "result": "confirmed",
+  "candidates": [
+   "open:001"
+  ]
+ },
+ "002": {
+  "result": "confirmed",
+  "candidates": [
+   "open:002"
+  ]
+ },
+ "003": {
+  "result": "confirmed",
+  "candidates": [
+   "open:003"
+  ]
+ },
+ "004": {
+  "result": "confirmed",
+  "candidates": [
+   "open:004"
+  ]
+ },
+ "005": {
+  "result": "confirmed",
+  "candidates": [
+   "open:005"
+  ]
+ },
+ "006": {
+  "result": "confirmed",
+  "candidates": [
+   "open:006"
+  ]
+ },
+ "007": {
+  "result": "confirmed",
+  "candidates": [
+   "open:007"
+  ]
+ },
+ "008": {
+  "result": "confirmed",
+  "candidates": [
+   "open:008"
+  ]
+ },
+ "009": {
+  "result": "confirmed",
+  "candidates": [
+   "open:009"
+  ]
+ },
+ "010": {
+  "result": "confirmed",
+  "candidates": [
+   "open:010"
+  ]
+ },
+ "011": {
+  "result": "suspect",
+  "candidates": [
+   "open:011",
+   "open:012"
+  ]
+ },
+ "012": {
+  "result": "suspect",
+  "candidates": [
+   "open:011",
+   "open:012"
+  ]
+ },
+ "013": {
+  "result": "confirmed",
+  "candidates": [
+   "open:013"
+  ]
+ },
+ "014": {
+  "result": "confirmed",
+  "candidates": [
+   "open:014"
+  ]
+ },
+ "015": {
+  "result": "suspect",
+  "candidates": [
+   "open:015",
+   "open:016"
+  ]
+ },
+ "016": {
+  "result": "suspect",
+  "candidates": [
+   "open:015",
+   "open:016"
+  ]
+ },
+ "017": {
+  "result": "confirmed",
+  "candidates": [
+   "open:017"
+  ]
+ },
+ "018": {
+  "result": "confirmed",
+  "candidates": [
+   "open:018"
+  ]
+ },
+ "019": {
+  "result": "suspect",
+  "candidates": [
+   "open:019",
+   "open:020",
+   "open:021"
+  ]
+ },
+ "020": {
+  "result": "suspect",
+  "candidates": [
+   "open:019",
+   "open:020",
+   "open:021"
+  ]
+ },
+ "021": {
+  "result": "suspect",
+  "candidates": [
+   "open:019",
+   "open:020",
+   "open:021"
+  ]
+ },
+ "022": {
+  "result": "confirmed",
+  "candidates": [
+   "open:022"
+  ]
+ },
+ "023": {
+  "result": "confirmed",
+  "candidates": [
+   "open:023"
+  ]
+ },
+ "024": {
+  "result": "suspect",
+  "candidates": [
+   "open:024",
+   "open:025",
+   "open:026"
+  ]
+ },
+ "025": {
+  "result": "suspect",
+  "candidates": [
+   "open:024",
+   "open:025",
+   "open:026"
+  ]
+ },
+ "026": {
+  "result": "suspect",
+  "candidates": [
+   "open:024",
+   "open:025",
+   "open:026"
+  ]
+ },
+ "027": {
+  "result": "suspect",
+  "candidates": [
+   "open:027",
+   "open:028",
+   "open:029"
+  ]
+ },
+ "028": {
+  "result": "suspect",
+  "candidates": [
+   "open:027",
+   "open:028",
+   "open:029"
+  ]
+ },
+ "029": {
+  "result": "suspect",
+  "candidates": [
+   "open:027",
+   "open:028",
+   "open:029"
+  ]
+ },
+ "030": {
+  "result": "confirmed",
+  "candidates": [
+   "open:030"
+  ]
+ },
+ "031": {
+  "result": "confirmed",
+  "candidates": [
+   "open:031"
+  ]
+ },
+ "032": {
+  "result": "confirmed",
+  "candidates": [
+   "open:032"
+  ]
+ },
+ "033": {
+  "result": "confirmed",
+  "candidates": [
+   "open:033"
+  ]
+ },
+ "034": {
+  "result": "confirmed",
+  "candidates": [
+   "open:034"
+  ]
+ },
+ "035": {
+  "result": "confirmed",
+  "candidates": [
+   "open:035"
+  ]
+ },
+ "036": {
+  "result": "confirmed",
+  "candidates": [
+   "open:036"
+  ]
+ },
+ "037": {
+  "result": "confirmed",
+  "candidates": [
+   "open:037"
+  ]
+ },
+ "038": {
+  "result": "confirmed",
+  "candidates": [
+   "open:038"
+  ]
+ },
+ "039": {
+  "result": "confirmed",
+  "candidates": [
+   "open:039"
+  ]
+ },
+ "040": {
+  "result": "confirmed",
+  "candidates": [
+   "open:040"
+  ]
+ },
+ "041": {
+  "result": "confirmed",
+  "candidates": [
+   "open:041"
+  ]
+ },
+ "042": {
+  "result": "confirmed",
+  "candidates": [
+   "open:042"
+  ]
+ },
+ "043": {
+  "result": "confirmed",
+  "candidates": [
+   "open:043"
+  ]
+ },
+ "044": {
+  "result": "suspect",
+  "candidates": [
+   "open:044",
+   "open:045"
+  ]
+ },
+ "045": {
+  "result": "suspect",
+  "candidates": [
+   "open:044",
+   "open:045"
+  ]
+ },
+ "046": {
+  "result": "confirmed",
+  "candidates": [
+   "open:046"
+  ]
+ },
+ "047": {
+  "result": "confirmed",
+  "candidates": [
+   "open:047"
+  ]
+ },
+ "048": {
+  "result": "suspect",
+  "candidates": [
+   "open:048",
+   "open:049"
+  ]
+ },
+ "049": {
+  "result": "suspect",
+  "candidates": [
+   "open:048",
+   "open:049"
+  ]
+ },
+ "050": {
+  "result": "confirmed",
+  "candidates": [
+   "open:050"
+  ]
+ },
+ "051": {
+  "result": "confirmed",
+  "candidates": [
+   "open:051"
+  ]
+ },
+ "052": {
+  "result": "suspect",
+  "candidates": [
+   "open:052",
+   "open:053"
+  ]
+ },
+ "053": {
+  "result": "suspect",
+  "candidates": [
+   "open:052",
+   "open:053"
+  ]
+ },
+ "054": {
+  "result": "confirmed",
+  "candidates": [
+   "open:054"
+  ]
+ },
+ "055": {
+  "result": "confirmed",
+  "candidates": [
+   "open:055"
+  ]
+ },
+ "056": {
+  "result": "suspect",
+  "candidates": [
+   "open:056",
+   "open:057",
+   "open:058"
+  ]
+ },
+ "057": {
+  "result": "suspect",
+  "candidates": [
+   "open:056",
+   "open:057",
+   "open:058"
+  ]
+ },
+ "058": {
+  "result": "suspect",
+  "candidates": [
+   "open:056",
+   "open:057",
+   "open:058"
+  ]
+ },
+ "059": {
+  "result": "confirmed",
+  "candidates": [
+   "open:059"
+  ]
+ },
+ "060": {
+  "result": "confirmed",
+  "candidates": [
+   "open:060"
+  ]
+ },
+ "061": {
+  "result": "suspect",
+  "candidates": [
+   "open:061",
+   "open:062",
+   "open:063"
+  ]
+ },
+ "062": {
+  "result": "suspect",
+  "candidates": [
+   "open:061",
+   "open:062",
+   "open:063"
+  ]
+ },
+ "063": {
+  "result": "suspect",
+  "candidates": [
+   "open:061",
+   "open:062",
+   "open:063"
+  ]
+ },
+ "064": {
+  "result": "suspect",
+  "candidates": [
+   "open:064",
+   "open:065",
+   "open:066"
+  ]
+ },
+ "065": {
+  "result": "suspect",
+  "candidates": [
+   "open:064",
+   "open:065",
+   "open:066"
+  ]
+ },
+ "066": {
+  "result": "suspect",
+  "candidates": [
+   "open:064",
+   "open:065",
+   "open:066"
+  ]
+ },
+ "067": {
+  "result": "confirmed",
+  "candidates": [
+   "open:067"
+  ]
+ },
+ "068": {
+  "result": "confirmed",
+  "candidates": [
+   "open:068"
+  ]
+ },
+ "069": {
+  "result": "confirmed",
+  "candidates": [
+   "open:069"
+  ]
+ },
+ "070": {
+  "result": "confirmed",
+  "candidates": [
+   "open:070"
+  ]
+ },
+ "071": {
+  "result": "confirmed",
+  "candidates": [
+   "open:071"
+  ]
+ },
+ "072": {
+  "result": "confirmed",
+  "candidates": [
+   "open:072"
+  ]
+ },
+ "073": {
+  "result": "confirmed",
+  "candidates": [
+   "open:073"
+  ]
+ },
+ "074": {
+  "result": "suspect",
+  "candidates": [
+   "open:074",
+   "open:075",
+   "open:076",
+   "open:077",
+   "open:125",
+   "open:126",
+   "open:128",
+   "open:129"
+  ]
+ },
+ "075": {
+  "result": "suspect",
+  "candidates": [
+   "open:074",
+   "open:075",
+   "open:076",
+   "open:077",
+   "open:125",
+   "open:126",
+   "open:128",
+   "open:129"
+  ]
+ },
+ "076": {
+  "result": "suspect",
+  "candidates": [
+   "open:074",
+   "open:075",
+   "open:076",
+   "open:077",
+   "open:125",
+   "open:126",
+   "open:128",
+   "open:129"
+  ]
+ },
+ "077": {
+  "result": "suspect",
+  "candidates": [
+   "open:074",
+   "open:075",
+   "open:076",
+   "open:077",
+   "open:125",
+   "open:126",
+   "open:128",
+   "open:129"
+  ]
+ },
+ "078": {
+  "result": "suspect",
+  "candidates": [
+   "open:078",
+   "open:080",
+   "open:082"
+  ]
+ },
+ "079": {
+  "result": "suspect",
+  "candidates": [
+   "open:079",
+   "open:081",
+   "open:083"
+  ]
+ },
+ "080": {
+  "result": "suspect",
+  "candidates": [
+   "open:078",
+   "open:080",
+   "open:082"
+  ]
+ },
+ "081": {
+  "result": "suspect",
+  "candidates": [
+   "open:079",
+   "open:081",
+   "open:083"
+  ]
+ },
+ "082": {
+  "result": "suspect",
+  "candidates": [
+   "open:078",
+   "open:080",
+   "open:082"
+  ]
+ },
+ "083": {
+  "result": "suspect",
+  "candidates": [
+   "open:079",
+   "open:081",
+   "open:083"
+  ]
+ },
+ "084": {
+  "result": "suspect",
+  "candidates": [
+   "open:084",
+   "open:098",
+   "open:103",
+   "open:119"
+  ]
+ },
+ "085": {
+  "result": "suspect",
+  "candidates": [
+   "open:085",
+   "open:099",
+   "open:135"
+  ]
+ },
+ "086": {
+  "result": "suspect",
+  "candidates": [
+   "open:086",
+   "open:091",
+   "open:110",
+   "open:111",
+   "open:112"
+  ]
+ },
+ "087": {
+  "result": "suspect",
+  "candidates": [
+   "open:087",
+   "open:130"
+  ]
+ },
+ "088": {
+  "result": "blind",
+  "candidates": []
+ },
+ "089": {
+  "result": "blind",
+  "candidates": []
+ },
+ "090": {
+  "result": "blind",
+  "candidates": []
+ },
+ "091": {
+  "result": "suspect",
+  "candidates": [
+   "open:086",
+   "open:091",
+   "open:110",
+   "open:111",
+   "open:112"
+  ]
+ },
+ "092": {
+  "result": "suspect",
+  "candidates": [
+   "open:092",
+   "open:097",
+   "open:113",
+   "open:114"
+  ]
+ },
+ "093": {
+  "result": "suspect",
+  "candidates": [
+   "open:093",
+   "open:120"
+  ]
+ },
+ "094": {
+  "result": "blind",
+  "candidates": []
+ },
+ "095": {
+  "result": "blind",
+  "candidates": []
+ },
+ "096": {
+  "result": "blind",
+  "candidates": []
+ },
+ "097": {
+  "result": "suspect",
+  "candidates": [
+   "open:092",
+   "open:097",
+   "open:113",
+   "open:114"
+  ]
+ },
+ "098": {
+  "result": "suspect",
+  "candidates": [
+   "open:084",
+   "open:098",
+   "open:103",
+   "open:119"
+  ]
+ },
+ "099": {
+  "result": "suspect",
+  "candidates": [
+   "open:085",
+   "open:099",
+   "open:135"
+  ]
+ },
+ "100": {
+  "result": "blind",
+  "candidates": []
+ },
+ "101": {
+  "result": "blind",
+  "candidates": []
+ },
+ "102": {
+  "result": "blind",
+  "candidates": []
+ },
+ "103": {
+  "result": "suspect",
+  "candidates": [
+   "open:084",
+   "open:098",
+   "open:103",
+   "open:119"
+  ]
+ },
+ "104": {
+  "result": "suspect",
+  "candidates": [
+   "open:104",
+   "open:109",
+   "open:116",
+   "open:117",
+   "open:118"
+  ]
+ },
+ "105": {
+  "result": "suspect",
+  "candidates": [
+   "open:105",
+   "open:140"
+  ]
+ },
+ "106": {
+  "result": "blind",
+  "candidates": []
+ },
+ "107": {
+  "result": "blind",
+  "candidates": []
+ },
+ "108": {
+  "result": "blind",
+  "candidates": []
+ },
+ "109": {
+  "result": "suspect",
+  "candidates": [
+   "open:104",
+   "open:109",
+   "open:116",
+   "open:117",
+   "open:118"
+  ]
+ },
+ "110": {
+  "result": "suspect",
+  "candidates": [
+   "open:086",
+   "open:091",
+   "open:110",
+   "open:111",
+   "open:112"
+  ]
+ },
+ "111": {
+  "result": "suspect",
+  "candidates": [
+   "open:086",
+   "open:091",
+   "open:110",
+   "open:111",
+   "open:112"
+  ]
+ },
+ "112": {
+  "result": "suspect",
+  "candidates": [
+   "open:086",
+   "open:091",
+   "open:110",
+   "open:111",
+   "open:112"
+  ]
+ },
+ "113": {
+  "result": "suspect",
+  "candidates": [
+   "open:092",
+   "open:097",
+   "open:113",
+   "open:114"
+  ]
+ },
+ "114": {
+  "result": "suspect",
+  "candidates": [
+   "open:092",
+   "open:097",
+   "open:113",
+   "open:114"
+  ]
+ },
+ "115": {
+  "result": "confirmed",
+  "candidates": [
+   "open:115"
+  ]
+ },
+ "116": {
+  "result": "suspect",
+  "candidates": [
+   "open:104",
+   "open:109",
+   "open:116",
+   "open:117",
+   "open:118"
+  ]
+ },
+ "117": {
+  "result": "suspect",
+  "candidates": [
+   "open:104",
+   "open:109",
+   "open:116",
+   "open:117",
+   "open:118"
+  ]
+ },
+ "118": {
+  "result": "suspect",
+  "candidates": [
+   "open:104",
+   "open:109",
+   "open:116",
+   "open:117",
+   "open:118"
+  ]
+ },
+ "119": {
+  "result": "suspect",
+  "candidates": [
+   "open:084",
+   "open:098",
+   "open:103",
+   "open:119"
+  ]
+ },
+ "120": {
+  "result": "suspect",
+  "candidates": [
+   "open:093",
+   "open:120"
+  ]
+ },
+ "121": {
+  "result": "confirmed",
+  "candidates": [
+   "open:121"
+  ]
+ },
+ "122": {
+  "result": "confirmed",
+  "candidates": [
+   "open:122"
+  ]
+ },
+ "123": {
+  "result": "confirmed",
+  "candidates": [
+   "open:123"
+  ]
+ },
+ "124": {
+  "result": "confirmed",
+  "candidates": [
+   "open:124"
+  ]
+ },
+ "125": {
+  "result": "suspect",
+  "candidates": [
+   "open:074",
+   "open:075",
+   "open:076",
+   "open:077",
+   "open:125",
+   "open:126",
+   "open:128",
+   "open:129"
+  ]
+ },
+ "126": {
+  "result": "suspect",
+  "candidates": [
+   "open:074",
+   "open:075",
+   "open:076",
+   "open:077",
+   "open:125",
+   "open:126",
+   "open:128",
+   "open:129"
+  ]
+ },
+ "127": {
+  "result": "blind",
+  "candidates": []
+ },
+ "128": {
+  "result": "suspect",
+  "candidates": [
+   "open:074",
+   "open:075",
+   "open:076",
+   "open:077",
+   "open:125",
+   "open:126",
+   "open:128",
+   "open:129"
+  ]
+ },
+ "129": {
+  "result": "suspect",
+  "candidates": [
+   "open:074",
+   "open:075",
+   "open:076",
+   "open:077",
+   "open:125",
+   "open:126",
+   "open:128",
+   "open:129"
+  ]
+ },
+ "130": {
+  "result": "suspect",
+  "candidates": [
+   "open:087",
+   "open:130"
+  ]
+ },
+ "131": {
+  "result": "confirmed",
+  "candidates": [
+   "open:131"
+  ]
+ },
+ "132": {
+  "result": "confirmed",
+  "candidates": [
+   "open:132"
+  ]
+ },
+ "133": {
+  "result": "confirmed",
+  "candidates": [
+   "open:133"
+  ]
+ },
+ "134": {
+  "result": "confirmed",
+  "candidates": [
+   "open:134"
+  ]
+ },
+ "135": {
+  "result": "suspect",
+  "candidates": [
+   "open:085",
+   "open:099",
+   "open:135"
+  ]
+ },
+ "136": {
+  "result": "confirmed",
+  "candidates": [
+   "open:136"
+  ]
+ },
+ "137": {
+  "result": "confirmed",
+  "candidates": [
+   "open:137"
+  ]
+ },
+ "138": {
+  "result": "confirmed",
+  "candidates": [
+   "open:138"
+  ]
+ },
+ "139": {
+  "result": "confirmed",
+  "candidates": [
+   "open:139"
+  ]
+ },
+ "140": {
+  "result": "suspect",
+  "candidates": [
+   "open:105",
+   "open:140"
+  ]
+ },
+ "141": {
+  "result": "confirmed",
+  "candidates": [
+   "open:141"
+  ]
+ },
+ "142": {
+  "result": "confirmed",
+  "candidates": [
+   "open:142"
+  ]
+ },
+ "143": {
+  "result": "confirmed",
+  "candidates": [
+   "open:143"
+  ]
+ },
+ "144": {
+  "result": "confirmed",
+  "candidates": [
+   "open:144"
+  ]
+ }
+}

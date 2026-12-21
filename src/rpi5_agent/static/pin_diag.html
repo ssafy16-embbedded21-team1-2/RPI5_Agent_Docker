@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>라즈베리파이 핀 진단</title>
+  <link rel="stylesheet" href="/static/styles.css?v=0.1.8" />
+  <link rel="stylesheet" href="/static/pin_diag.css?v=2" />
+  <script defer src="/static/pin_diag.js?v=2"></script>
+</head>
+<body>
+  <svg class="sr-only" aria-hidden="true">
+    <defs>
+      <symbol id="chip" viewBox="0 0 24 24">
+        <rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3m-6 14v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M9 9h6v6H9z"/>
+      </symbol>
+      <symbol id="terminal" viewBox="0 0 24 24">
+        <rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h5"/>
+      </symbol>
+      <symbol id="circuit" viewBox="0 0 24 24">
+        <circle cx="5" cy="5" r="2.4"/><circle cx="19" cy="12" r="2.4"/><circle cx="5" cy="19" r="2.4"/><path d="M7.5 5h2A2.5 2.5 0 0 1 12 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-2M12 12h4.5"/>
+      </symbol>
+      <symbol id="spark" viewBox="0 0 24 24">
+        <path d="m10 3 2.6 7.4L20 13l-7.4 2.6L10 23l-2.6-7.4L1 13l6.4-2.6zM19 1v6m-3-3h6"/>
+      </symbol>
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+      <symbol id="cross" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    </defs>
+  </svg>
+  <div id="dashboard">
+    <header class="topbar">
+      <h1 class="app-title"><svg class="icon"><use href="#chip"/></svg>라즈베리파이 핀 진단</h1>
+      <div class="toolbar device-row">
+        <select id="device" class="select-input" aria-label="기기 선택" disabled></select>
+        <span id="connection">확인 중</span>
+        <span id="power"></span>
+      </div>
+      <div class="toolbar">
+        <button class="btn btn-ghost" id="theme-toggle" aria-label="테마 바꾸기">
+          <svg class="icon sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>
+          <svg class="icon moon" viewBox="0 0 24 24"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/></svg>
+        </button>
+        <a class="btn" href="/">진단 콘솔 <svg class="icon"><use href="#arrow"/></svg></a>
+      </div>
+    </header>
+
+    <div class="tab-line">
+      <nav aria-label="화면 선택">
+        <a href="#home">홈</a><a href="#cli">CLI 진단</a><a href="#jig">지그 진단</a>
+      </nav>
+      <div class="toolbar" id="examples" hidden>
+        <span class="pill fake">예시 데이터</span>
+        <select id="scenario" class="select-input" aria-label="예시 상황 선택" hidden></select>
+      </div>
+    </div>
+
+    <main class="container">
+      <p class="alert-banner" id="page-error" role="alert" hidden></p>
+      <p class="gpio-hint-banner" id="run-note" role="status" hidden></p>
+      <section class="panel" id="progress" hidden>
+        <div class="panel-header">
+          <div role="status">
+            <strong id="phase"></strong>
+            <span id="elapsed" class="panel-sub"></span>
+          </div>
+          <div class="toolbar">
+            <strong id="percent" class="mono"></strong>
+            <button class="btn" id="cancel">중지</button>
+          </div>
+        </div>
+        <progress id="meter" aria-label="진행률"></progress>
+      </section>
+      <div class="stack" id="page-home">
+        <div class="overview">
+          <div class="stack">
+            <section class="panel board">
+              <div class="panel-header">
+                <h2 id="board-model">라즈베리파이</h2>
+                <span class="panel-sub" id="last-test">진단 기록 없음</span>
+              </div>
+              <div class="board-art">
+                <svg id="pi-board" role="img" viewBox="0 0 508 325"></svg>
+              </div>
+              <div id="counts" class="counts"></div>
+            </section>
+            <div class="options">
+              <a href="#cli" class="panel">
+                <svg class="icon"><use href="#terminal"/></svg>
+                <div><strong>CLI 진단</strong><span>준비물 없이 핀 안쪽만 확인</span></div>
+                <svg class="icon"><use href="#arrow"/></svg>
+              </a>
+              <a href="#jig" class="panel">
+                <svg class="icon"><use href="#circuit"/></svg>
+                <div><strong>지그 진단</strong><span>핀 바깥까지 실제 신호로 확인</span></div>
+                <svg class="icon"><use href="#arrow"/></svg>
+              </a>
+            </div>
+          </div>
+          <section class="panel" id="home-header" aria-label="40핀 상태"></section>
+        </div>
+        <div class="overview">
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>기본 정보</h2>
+                <p id="info-at" class="panel-sub"></p>
+              </div>
+              <button class="btn" id="run-info">정보 새로고침</button>
+            </div>
+            <dl id="system-info"></dl>
+          </section>
+          <section class="panel">
+            <div class="panel-header">
+              <h2>설치된 소프트웨어</h2>
+              <span id="package-count" class="panel-sub"></span>
+            </div>
+            <dl id="packages"></dl>
+          </section>
+        </div>
+      </div>
+
+      <div class="stack" id="page-cli" hidden>
+        <section class="panel setup">
+          <h2><svg class="icon"><use href="#terminal"/></svg>CLI 진단 <small>명령어로 핀 안쪽 검사</small></h2>
+          <details open id="cli-guide">
+            <summary>준비물 없이 라즈베리파이가 자기 핀을 직접 움직여 보고 읽어요.</summary>
+            <div class="options">
+              <div>
+                <h3>알 수 있는 것</h3>
+                <ul>
+                  <li>HIGH(높은 신호)나 LOW(낮은 신호)에 고정됐는지</li>
+                  <li>핀에 내린 명령대로 신호가 바뀌는지</li>
+                  <li>신호가 바뀌는 속도가 지나치게 느린지</li>
+                </ul>
+              </div>
+              <div>
+                <h3>알 수 없는 것</h3>
+                <ul>
+                  <li>핀 끝에서 바깥 부품까지 신호가 실제로 닿는지</li>
+                  <li>부품을 움직일 힘이 충분한지, 정확한 전압이 얼마인지</li>
+                  <li>전원 핀과 GND(전기가 돌아오는 길) 핀의 상태</li>
+                </ul>
+              </div>
+            </div>
+            <p class="hint">내 손가락을 움직여 보는 것과 같아요. 물건을 실제로 들 수 있는지는 지그 진단으로 확인해요.</p>
+            <p>GPIO(신호를 주고받는 핀) 0–27 중 다른 기능이 쓰는 핀은 건너뜁니다. 0–3은 신호를 내보내지 않습니다.</p>
+          </details>
+          <div class="action-row">
+            <fieldset class="toolbar">
+              <legend>핀 줄(헤더)에 다른 부품이 없는지 확인하세요.</legend>
+              <label><input type="radio" value="empty" name="header" id="header-empty" checked /> 아무것도 안 꽂힘</label>
+              <label><input type="radio" value="jig" name="header" id="header-jig" /> 지그가 꽂혀 있음</label>
+            </fieldset>
+            <div class="toolbar">
+              <span class="duration panel-sub" data-mode="cli"></span>
+              <button id="run-cli" class="btn btn-primary">CLI 진단 시작</button>
+            </div>
+          </div>
+        </section>
+        <section class="result-grid" id="cli-results" aria-label="CLI 진단 결과" hidden></section>
+      </div>
+
+      <div class="stack" id="page-jig" hidden>
+        <nav class="steps" aria-label="지그 진단 순서">
+          <button id="step-1"><b>1</b>지그 제어 핀</button>
+          <button id="step-2" disabled><b>2</b>지그 회로</button>
+          <button id="step-3" disabled><b>3</b>Pi 핀 판정</button>
+        </nav>
+        <section class="panel setup">
+          <div class="panel-header">
+            <div>
+              <h2 id="jig-title"></h2>
+              <p class="panel-sub" id="jig-time"></p>
+            </div>
+            <div class="toolbar">
+              <span data-mode="jig" class="duration panel-sub"></span>
+              <button id="run-jig" class="btn btn-primary">지그 점검 시작</button>
+            </div>
+          </div>
+          <div id="control-step">
+            <p>지그는 핀끼리 신호를 주고받게 해 주는 시험용 보드입니다.<br>먼저 지그를 움직이는 네 핀을 보고, 지그 안의 신호 길이 잘 이어지는지 확인합니다.</p>
+            <div id="control-header" aria-label="지그 제어 핀 위치"></div>
+            <div id="control-results"></div>
+          </div>
+          <div id="circuit-step" hidden>
+            <p id="jig-summary"></p>
+            <div class="wiring">
+              <figure>
+                <div id="drawing" tabindex="0" aria-label="지그 배선 그림. 방향키로 이동하고 더하기와 빼기 키로 크기를 바꿉니다."></div>
+                <div class="toolbar" id="tools">
+                  <button class="btn" data-tool="in" aria-label="확대">＋</button>
+                  <button class="btn" data-tool="out" aria-label="축소">−</button>
+                  <button class="btn" data-tool="left" aria-label="왼쪽으로 이동">←</button>
+                  <button class="btn" data-tool="right" aria-label="오른쪽으로 이동">→</button>
+                  <button class="btn" data-tool="up" aria-label="위로 이동">↑</button>
+                  <button class="btn" data-tool="down" aria-label="아래로 이동">↓</button>
+                  <button class="btn" data-tool="reset">전체 보기</button>
+                </div>
+                <p id="wire-info" role="status" hidden></p>
+                <figcaption class="panel-sub">MCP(지그 제어 칩) 그림은 실물과 줄 순서가 다를 수 있으니 보드에 인쇄된 핀 이름을 보고 확인하세요.</figcaption>
+              </figure>
+              <div id="findings"></div>
+            </div>
+            <details id="blind">
+              <summary>이 시험으로 빠짐을 알 수 없는 부품 <span id="blind-count"></span></summary>
+              <ul id="blind-list"></ul>
+            </details>
+            <p class="gpio-hint-banner" id="repair" hidden>Pi를 종료하고 어댑터를 분리하세요. 표시된 선을 다시 꽂고 전원을 켠 뒤 ‘다시 점검’을 누르세요.</p>
+          </div>
+          <div class="action-row" id="pin-start" hidden>
+            <span id="pin-conditions"></span>
+            <div class="toolbar">
+              <span class="duration panel-sub" data-mode="pins"></span>
+              <button class="btn btn-primary" id="run-pins">Pi 핀 진단 시작</button>
+            </div>
+          </div>
+        </section>
+        <section class="result-grid" id="pins-results" aria-label="Pi 핀 판정 결과" hidden></section>
+      </div>
+    </main>
+    <section class="panel" id="pin-card" aria-labelledby="pin-title" hidden>
+      <div class="panel-header">
+        <h2 id="pin-title"></h2>
+        <button class="btn btn-ghost" id="pin-close" aria-label="핀 설명 닫기"><svg class="icon"><use href="#cross"/></svg></button>
+      </div>
+      <div id="pin-detail"></div>
+    </section>
+    <div id="chat-dock">
+      <span id="dock-context" class="panel-sub"></span>
+      <button class="btn btn-primary" id="chat-open" aria-controls="chat" aria-expanded="false"><svg class="icon"><use href="#spark"/></svg>AI 채팅</button>
+    </div>
+  </div>
+
+  <aside id="chat" aria-labelledby="chat-heading">
+    <header>
+      <div class="panel-header">
+        <h2 id="chat-heading"><svg class="icon"><use href="#spark"/></svg>AI 진단 도우미</h2>
+        <div class="toolbar">
+          <span class="pill fake" id="chat-example" hidden>예시 데이터</span>
+          <button class="btn btn-small btn-ghost" id="settings-toggle" aria-expanded="false" aria-controls="settings">설정</button>
+          <button class="btn btn-small btn-ghost" id="chat-close" aria-label="채팅 닫기"><svg class="icon"><use href="#cross"/></svg></button>
+        </div>
+      </div>
+      <div id="settings" class="toolbar" hidden>
+        <label for="model">AI 모델</label>
+        <select id="model" class="select-input" disabled></select>
+        <button class="btn btn-small" id="clear">대화 지우기</button>
+      </div>
+      <p class="hint" id="context"></p>
+    </header>
+    <div id="conversation" tabindex="0" role="log" aria-label="대화 기록">
+      <div id="welcome">
+        <strong>어떤 점이 궁금하세요?</strong>
+        <p>선택한 핀과 최신 진단 결과를 보며 설명해 드려요. 직접 핀을 움직이거나 진단을 실행할 수는 없어요.</p>
+      </div>
+      <div id="messages"></div>
+    </div>
+    <form id="chat-form">
+      <div id="suggestions" aria-label="추천 질문"></div>
+      <p id="chat-state" role="status" hidden></p>
+      <button type="button" id="retry" class="btn" hidden>다시 연결</button>
+      <div class="composer">
+        <textarea id="message" rows="2" aria-label="AI에게 질문" maxlength="8000" placeholder="진단 결과에 대해 물어보세요." disabled></textarea>
+        <div class="toolbar">
+          <span class="panel-sub">Enter 전송 · Shift+Enter 줄바꿈</span>
+          <button type="submit" id="send" class="btn btn-primary" disabled>보내기</button>
+        </div>
+      </div>
+      <p class="panel-sub">질문과 진단 결과가 외부 AI 서버로 전송됩니다</p>
+    </form>
+  </aside>
+  <dialog class="panel" id="confirm">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-message"></p>
+      <p class="gpio-hint-banner">전원과 배선을 먼저 확인하세요. 실행 중에는 배선을 만지지 마세요.</p>
+      <div class="toolbar">
+        <button class="btn" value="cancel" autofocus>취소</button>
+        <button class="btn btn-primary" value="start" id="confirm-start">확인 후 시작</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
