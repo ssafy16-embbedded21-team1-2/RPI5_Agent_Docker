@@ -2,6 +2,7 @@
 
 import json
 import os
+import time
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from uuid import uuid4
@@ -71,6 +72,13 @@ class PinStore:
                 json.dump(
                     {"boards": self.boards, "targets": self.targets}, temp, ensure_ascii=False
                 )
-            os.replace(temp.name, self.path)
+            for attempt in range(5):
+                try:
+                    os.replace(temp.name, self.path)
+                    break
+                except PermissionError:
+                    if attempt == 4:
+                        raise
+                    time.sleep(0.01)
         finally:
             Path(temp.name).unlink(missing_ok=True)

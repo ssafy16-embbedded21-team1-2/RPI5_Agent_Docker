@@ -67,6 +67,9 @@ services:
       DIAG_LOG_REPEAT_INTERVAL_SECONDS: ${DIAG_LOG_REPEAT_INTERVAL_SECONDS:-60}
       # The root filesystem is read-only, so pin diagnosis records go to the tmpfs below.
       PIN_DIAG_STATE_DIR: /tmp/pin-diag
+      PIN_CHAT_MODEL: ${PIN_CHAT_MODEL:-}
+      PIN_CHAT_MAX_TOKENS: ${PIN_CHAT_MAX_TOKENS:-5000}
+      PIN_CHAT_TIMEOUT_SECONDS: ${PIN_CHAT_TIMEOUT_SECONDS:-90}
       LANGSMITH_TRACING: "false"
     volumes:
       - agent_logs:/var/log/rpi5-agent

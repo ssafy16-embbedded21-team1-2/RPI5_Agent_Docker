@@ -49,6 +49,23 @@ def mock_model(monkeypatch, tmp_path):
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             requests.append((self.path, self.headers, body))
+            if reply.get("reject_max_tokens") and "max_tokens" in body:
+                err = json.dumps(
+                    {
+                        "error": {
+                            "message": (
+                                "Unsupported parameter: 'max_tokens' is not supported "
+                                "with this model. Use 'max_completion_tokens' instead."
+                            )
+                        }
+                    }
+                ).encode()
+                self.send_response(400)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(err)))
+                self.end_headers()
+                self.wfile.write(err)
+                return
             self.respond(
                 {
                     "id": "chatcmpl-mock",
@@ -311,7 +328,7 @@ def test_chat_rejects_tool_messages_and_never_executes_model_output(mock_model):
 
 def test_chat_refreshes_running_context_and_scrubs_question(mock_model, monkeypatch):
     settings, requests, _ = mock_model
-    monkeypatch.setattr("rpi5_agent.pin_diag.FAKE_INTERVAL", 0.1)
+    monkeypatch.setattr("rpi5_agent.pin_diag.FAKE_INTERVAL", 0.5)
     with TestClient(create_app(settings)) as client:
         runner = client.app.state.pin_runner
         assert (
@@ -333,3 +350,17 @@ def test_chat_refreshes_running_context_and_scrubs_question(mock_model, monkeypa
             json.loads(requests[1][2]["messages"][0]["content"].split("진단 맥락\n")[1])["running"]
             == {}
         )
+
+
+def test_chat_retries_with_max_completion_tokens_on_400(mock_model):
+    settings, requests, reply = mock_model
+    reply["reject_max_tokens"] = True
+    with TestClient(create_app(settings)) as client:
+        response = client.post(CHAT, json=QUESTION)
+    assert response.status_code == 200
+    assert response.json()["content"] == "설명입니다."
+    assert len(requests) == 2
+    assert "max_tokens" in requests[0][2]
+    assert "max_completion_tokens" in requests[1][2]
+    assert "max_tokens" not in requests[1][2]
+    assert requests[1][2]["max_completion_tokens"] == settings.pin_chat_max_tokens

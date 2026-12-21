@@ -46,6 +46,8 @@ def _wait(client, device="pi"):
 
 @pytest.fixture
 def stub(tmp_path, monkeypatch):
+    if sys.platform == "win32":
+        pytest.skip("POSIX ssh stub requires Unix")
     ssh = tmp_path / "ssh"
     ssh.write_text("""#!/usr/bin/env python3
 import json, os, signal, sys, time
@@ -158,6 +160,7 @@ def test_ssh_bundle_and_history(tmp_path, stub):
         assert all(value not in record for value in (DESTINATION, KEY, "never-show"))
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="pin_probe local runner requires POSIX")
 def test_local_stdin_bootstrap_info_only(tmp_path, monkeypatch):
     # Execute only the read-only information mode on the test PC. No GPIO access.
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
@@ -228,6 +231,7 @@ def test_stop_without_confirmation_warns_after_fallback(tmp_path, stub, monkeypa
         assert latest["restored"] is None and "입력 복귀를 확인하지 못했습니다" in latest["message"]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="pin_probe local runner requires POSIX")
 def test_local_stop_reads_end_without_ssh(tmp_path, stub, monkeypatch):
     # Run the same stub in place of the local interpreter. Never run a real GPIO test.
     interpreter = tmp_path / "python3"

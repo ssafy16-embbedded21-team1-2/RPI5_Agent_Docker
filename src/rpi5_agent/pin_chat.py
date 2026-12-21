@@ -196,14 +196,29 @@ def chat(request: Request, body: ChatRequest) -> dict:
     prompt = _system_prompt(body, runner.state(body.device))
     started = perf_counter()
     with _client(settings) as client:
-        result = client.chat.completions.create(
-            model=model,
-            messages=[
-                {"role": "system", "content": prompt},
-                *({"role": m.role, "content": runner.redact(m.content)} for m in body.messages),
-            ],
-            max_tokens=settings.pin_chat_max_tokens,
-        )
+        messages = [
+            {"role": "system", "content": prompt},
+            *({"role": m.role, "content": runner.redact(m.content)} for m in body.messages),
+        ]
+        try:
+            result = client.chat.completions.create(
+                model=model,
+                messages=messages,
+                max_tokens=settings.pin_chat_max_tokens,
+            )
+        except APIStatusError as exc:
+            error_text = str(exc).lower()
+            if exc.status_code == 400 and (
+                "max_completion_tokens" in error_text
+                or ("max_tokens" in error_text and "unsupported" in error_text)
+            ):
+                result = client.chat.completions.create(
+                    model=model,
+                    messages=messages,
+                    max_completion_tokens=settings.pin_chat_max_tokens,
+                )
+            else:
+                raise
         content = result.choices[0].message.content if result.choices else None
         if not isinstance(content, str) or not content.strip():
             if result.choices and result.choices[0].finish_reason == "length":

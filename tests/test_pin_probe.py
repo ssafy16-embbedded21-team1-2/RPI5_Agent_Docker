@@ -1,7 +1,6 @@
 """핀 측정 프로그램의 동작과 정리 경로. 하드웨어 명령은 전부 가짜로 대체한다."""
 
 import errno
-import fcntl
 import hashlib
 import json
 import os
@@ -13,8 +12,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from rpi5_agent.pi import jig_v6 as jig
-from rpi5_agent.pi import pin_probe as probe
+fcntl = pytest.importorskip("fcntl")
+
+from rpi5_agent.pi import jig_v6 as jig  # noqa: E402
+from rpi5_agent.pi import pin_probe as probe  # noqa: E402
 
 MODEL = json.loads((Path(jig.__file__).parents[1] / "pin_data/jig_model.json").read_bytes())
 
