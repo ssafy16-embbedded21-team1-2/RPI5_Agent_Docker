@@ -181,10 +181,17 @@ def chat_models(request: Request) -> dict:
     default = _default_model(settings)
     if not _key(settings):
         return {"models": [default], "default_model": default, "key_configured": False}
-    with _client(settings) as client:
-        models = list(dict.fromkeys(model.id for model in client.models.list().data if model.id))
+    try:
+        with _client(settings) as client:
+            models = list(
+                dict.fromkeys(model.id for model in client.models.list().data if model.id)
+            )
+    except HTTPException as exc:
+        if exc.status_code in {502, 504}:
+            return {"models": [default], "default_model": default, "key_configured": True}
+        raise
     if not models:
-        raise HTTPException(502, "모델 서버에서 사용 가능한 모델을 찾지 못했습니다.")
+        return {"models": [default], "default_model": default, "key_configured": True}
     return {"models": models, "default_model": default, "key_configured": True}
 
 

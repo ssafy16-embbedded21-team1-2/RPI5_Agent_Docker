@@ -286,10 +286,23 @@ def test_provider_errors_do_not_expose_details_or_break_app(mock_model, status, 
     settings, requests, reply = mock_model
     reply["status"] = status
     with TestClient(create_app(settings)) as client:
-        for response in (client.get(CHAT + "/models"), client.post(CHAT, json=QUESTION)):
-            assert response.status_code == expected
-            assert detail in response.json()["detail"]
-            assert "private upstream details" not in response.text
+        models_resp = client.get(CHAT + "/models")
+        if status == 503:
+            assert models_resp.status_code == 200
+            assert models_resp.json() == {
+                "models": ["glm-5.3"],
+                "default_model": "glm-5.3",
+                "key_configured": True,
+            }
+        else:
+            assert models_resp.status_code == expected
+            assert detail in models_resp.json()["detail"]
+        assert "private upstream details" not in models_resp.text
+
+        chat_resp = client.post(CHAT, json=QUESTION)
+        assert chat_resp.status_code == expected
+        assert detail in chat_resp.json()["detail"]
+        assert "private upstream details" not in chat_resp.text
         assert len(requests) == 2
         assert client.get("/health").is_success
 
