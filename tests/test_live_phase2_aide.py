@@ -88,7 +88,7 @@ def _build_b_fan_bytes(
     duty_actual: int = 58,
     fan_state: int = 2,
     fault_code: int = 0,
-    vs_mv: int = 0,
+    vs_mv: int = 5000,
     alive_cnt: int = 7,
 ) -> bytes:
     return (
@@ -724,7 +724,7 @@ def test_board_b_scheme_e2e_vcan_adapter_and_configurable_timeout():
     buf = CanCollectorBuffer(can_id_scheme="board_b")
     buf.record_frame(0x100, bytes.fromhex("3A 00 00 00 00 00 00 07"), dlc=8, rx_utc=ts)
     buf.record_frame(0x300, bytes.fromhex("A4 01 3A 00 00 01 00 07"), dlc=8, rx_utc=ts)
-    buf.record_frame(0x340, bytes.fromhex("DC 05 3C 02 00 00 00 07"), dlc=8, rx_utc=ts)
+    buf.record_frame(0x340, bytes.fromhex("DC 05 3C 02 00 88 13 07"), dlc=8, rx_utc=ts)
 
     server = create_collector_http_server(
         "127.0.0.1",
@@ -1092,6 +1092,83 @@ def test_aide_board_b_vs_mv_decoding_and_invalid_sentinel():
         srv.shutdown()
         srv.server_close()
         wrk.join(timeout=2)
+
+
+def test_aide_board_b_vs_power_loss_vs_physical_stall_and_undervoltage():
+    now = datetime.now(UTC)
+    ts = now - timedelta(milliseconds=20)
+    spec = LiveAideEcuSpecification(b_fault_encoding="bitmask")
+
+    def _run_case(vs_mv: int, fan_rpm: int, fan_state: int, fault_code: int):
+        buf = CanCollectorBuffer()
+        buf.record_frame(0x100, bytes.fromhex("46 00 00 00 00 00 00 01"), dlc=8, rx_utc=ts)
+        buf.record_frame(0x300, _build_a_thermal_bytes(alive_cnt=1), dlc=8, rx_utc=ts)
+        buf.record_frame(
+            0x340,
+            _build_b_fan_bytes(
+                fan_rpm=fan_rpm,
+                duty_actual=70,
+                fan_state=fan_state,
+                fault_code=fault_code,
+                vs_mv=vs_mv,
+                alive_cnt=1,
+            ),
+            dlc=8,
+            rx_utc=ts,
+        )
+        srv, wrk, url = _start_test_collector(
+            buf, UartCollectorBuffer(discard_initial_partial=False)
+        )
+        try:
+            provider = HttpHardwareProvider(base_url=url, specification=spec)
+            ev = [provider.read(call, None) for call in provider.plan(None)]  # type: ignore[arg-type]
+            return evaluate_live_aide_ecu(ev, spec)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            wrk.join(timeout=2)
+
+    # 1. 0 V + NO_ROTATION -> power loss confirmed, distinct from physical stall
+    power_loss_findings = _run_case(vs_mv=0, fan_rpm=0, fan_state=3, fault_code=0x01)
+    power_loss_by_code = {item.code: item for item in power_loss_findings}
+    assert "FAN_FAULT_NO_ROTATION" in power_loss_by_code
+    assert power_loss_by_code["BOARD_B_VS_POWER_LOSS"].severity == "error"
+    assert power_loss_by_code["FAN_NO_ROTATION_POWER_LOSS_CONFIRMED"].severity == "error"
+    assert "BOARD_B_VS_UNDERVOLTAGE" not in power_loss_by_code
+
+    # 2. 5 V + NO_ROTATION -> physical stall only (no voltage errors)
+    stall_codes = {
+        item.code for item in _run_case(vs_mv=5000, fan_rpm=0, fan_state=3, fault_code=0x01)
+    }
+    assert "FAN_FAULT_NO_ROTATION" in stall_codes
+    assert "BOARD_B_VS_POWER_LOSS" not in stall_codes
+    assert "FAN_NO_ROTATION_POWER_LOSS_CONFIRMED" not in stall_codes
+    assert "BOARD_B_VS_UNDERVOLTAGE" not in stall_codes
+
+    # 3. 2.4 V (< 3,000 mV) -> undervoltage warning only
+    uv_by_code = {
+        item.code: item for item in _run_case(vs_mv=2400, fan_rpm=900, fan_state=2, fault_code=0)
+    }
+    assert uv_by_code["BOARD_B_VS_UNDERVOLTAGE"].severity == "warning"
+    assert "BOARD_B_VS_POWER_LOSS" not in uv_by_code
+
+    # 4. INIT state (fan_state=0) with 0 V -> exempt
+    init_codes = {item.code for item in _run_case(vs_mv=0, fan_rpm=0, fan_state=0, fault_code=0)}
+    assert "BOARD_B_VS_POWER_LOSS" not in init_codes
+    assert "BOARD_B_VS_UNDERVOLTAGE" not in init_codes
+
+    # 5. Custom voltage thresholds via Settings
+    custom_spec = build_live_specification(
+        Settings(
+            _env_file=None,
+            live_specification="aide_ecu",
+            aide_fan_vs_min_mv=3200,
+            aide_fan_vs_power_loss_mv=400,
+        )
+    )
+    assert isinstance(custom_spec, LiveAideEcuSpecification)
+    assert custom_spec.fan_vs_min_mv == 3200
+    assert custom_spec.fan_vs_power_loss_mv == 400
 
 
 def test_aide_board_a_init_temp_invalid_exempt_and_updated_messages():

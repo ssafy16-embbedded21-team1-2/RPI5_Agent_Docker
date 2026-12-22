@@ -759,6 +759,36 @@ def _assess_board_b_semantics(
                 "warning",
             )
         )
+    elif fan.vs_valid is True and fan.vs_mv is not None and fan.fan_state != 0:
+        if fan.vs_mv <= spec.fan_vs_power_loss_mv:
+            findings.append(
+                finding(
+                    "BOARD_B_VS_POWER_LOSS",
+                    f"보드 B 팬 공급전압(vs_mv)이 {fan.vs_mv} mV({fan.vs_mv / 1000.0:.2f} V)로 "
+                    "팬 전원 차단·단선 또는 PA0 전압분배 회로 개방이 의심됩니다.",
+                    "error",
+                )
+            )
+            if any(item.code == "FAN_FAULT_NO_ROTATION" for item in findings):
+                findings.append(
+                    finding(
+                        "FAN_NO_ROTATION_POWER_LOSS_CONFIRMED",
+                        f"보드 B가 NO_ROTATION(0 RPM)을 보고했고 팬 공급전압(vs_mv)이 "
+                        f"{fan.vs_mv} mV({fan.vs_mv / 1000.0:.2f} V)로 측정되어, "
+                        "물리적 팬 구속보다 팬 5 V 전원 미공급·단선이 직접 원인으로 판정됩니다.",
+                        "error",
+                    )
+                )
+        elif fan.vs_mv < spec.fan_vs_min_mv:
+            findings.append(
+                finding(
+                    "BOARD_B_VS_UNDERVOLTAGE",
+                    f"보드 B 팬 공급전압(vs_mv)이 {fan.vs_mv} mV({fan.vs_mv / 1000.0:.2f} V)로 "
+                    f"정상 기준({spec.fan_vs_min_mv} mV 이상)보다 낮아 "
+                    "전원 강하 또는 접촉 불량이 의심됩니다.",
+                    "warning",
+                )
+            )
 
 
 def _assess_bench_gpio(

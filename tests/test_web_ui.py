@@ -24,7 +24,7 @@ def _start_live_collector():
     can_buf = CanCollectorBuffer()
     can_buf.record_frame(0x100, bytes.fromhex("3A 00 00 00 00 00 00 07"), dlc=8, rx_utc=ts)
     can_buf.record_frame(0x300, bytes.fromhex("A4 01 3A 00 00 01 00 07"), dlc=8, rx_utc=ts)
-    can_buf.record_frame(0x340, bytes.fromhex("DC 05 3A 02 00 00 00 07"), dlc=8, rx_utc=ts)
+    can_buf.record_frame(0x340, bytes.fromhex("DC 05 3A 02 00 88 13 07"), dlc=8, rx_utc=ts)
 
     adapter_up = {
         "operstate": "UP",

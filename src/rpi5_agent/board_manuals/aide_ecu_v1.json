@@ -83,17 +83,20 @@
     {
       "card_id": "board_b_supply_adc",
       "codes": [
-        "BOARD_B_VS_INVALID"
+        "BOARD_B_VS_INVALID",
+        "BOARD_B_VS_POWER_LOSS",
+        "BOARD_B_VS_UNDERVOLTAGE",
+        "FAN_NO_ROTATION_POWER_LOSS_CONFIRMED"
       ],
       "board": "보드 B (NUCLEO-F103RB)",
       "pins": [
         "PA0 (ADC1_IN0 / A0)",
         "GND"
       ],
-      "expected": "5 V 분압 입력 0~3.3 V (팬 전원 환산 0~6,600 mV, 0xFFFF는 무효)",
+      "expected": "5 V 팬 전원 정상(≥3,000 mV, 분압 PA0 0~3.3 V → 환산 0~6,600 mV, ≤500 mV는 전원 차단, 0xFFFF는 무효)",
       "check_steps": [
-        "PA0(A0) 전압분배 저항 연결 및 단선·접촉 불량 여부를 확인하세요.",
-        "멀티미터로 팬 전원 레일이 6.6 V 초과 포화 상태인지 측정하세요."
+        "팬 5 V 전원 공급(어댑터·스위치·GND) 및 전원선 단선 여부를 우선 확인하세요.",
+        "PA0(A0) 전압분배 저항 접촉 불량과 멀티미터 실측 전압(0 V 차단 / <3.0 V 저전압 / >6.6 V 포화)을 점검하세요."
       ],
       "source": "Adc_Cfg.h · UM1724 §6.11"
     },

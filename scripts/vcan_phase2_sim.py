@@ -37,6 +37,7 @@ class Phase2Scenario:
     fault_code: int
     expected_findings: tuple[str, ...]
     freeze_a_thermal_alive: bool = False
+    vs_mv: int = 5000
 
 
 SCENARIOS: dict[str, Phase2Scenario] = {
@@ -217,15 +218,17 @@ def encode_scenario_frames(
             alive_th,
         ]
     )
-    f_fan = int(scenario.fan_rpm).to_bytes(2, "little", signed=False) + bytes(
-        [
-            scenario.duty_actual & 0xFF,
-            scenario.fan_state & 0xFF,
-            scenario.fault_code & 0xFF,
-            0,
-            0,
-            alive_cf,
-        ]
+    f_fan = (
+        int(scenario.fan_rpm).to_bytes(2, "little", signed=False)
+        + bytes(
+            [
+                scenario.duty_actual & 0xFF,
+                scenario.fan_state & 0xFF,
+                scenario.fault_code & 0xFF,
+            ]
+        )
+        + int(scenario.vs_mv).to_bytes(2, "little", signed=False)
+        + bytes([alive_cf])
     )
     return [
         (A_FAN_CMD_ID, f_cmd),

@@ -25,6 +25,13 @@ def test_manual_kb_loads_and_ignores_info_only_findings():
 def test_manual_kb_matches_expected_pins_sources_and_deduplicates():
     findings = [
         Finding(code="BOARD_B_VS_INVALID", severity="warning", message="전압 무효"),
+        Finding(code="BOARD_B_VS_POWER_LOSS", severity="error", message="전원 차단"),
+        Finding(code="BOARD_B_VS_UNDERVOLTAGE", severity="warning", message="저전압"),
+        Finding(
+            code="FAN_NO_ROTATION_POWER_LOSS_CONFIRMED",
+            severity="error",
+            message="전원 미공급 무회전",
+        ),
         Finding(code="BOARD_A_FAULT_TEMP_SENSOR", severity="error", message="센서 고장"),
         Finding(code="BOARD_A_TEMP_INVALID", severity="error", message="온도 무효"),
         Finding(code="BOARD_A_TEMP_STUCK", severity="warning", message="온도 고착"),

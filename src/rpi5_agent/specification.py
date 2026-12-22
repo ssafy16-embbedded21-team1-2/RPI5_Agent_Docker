@@ -103,6 +103,8 @@ class LiveAideEcuSpecification(BaseModel):
     temp_initial_stuck_timeout_ms: float = Field(default=30000, gt=0, allow_inf_nan=False)
     temp_runtime_stuck_timeout_ms: float = Field(default=60000, gt=0, allow_inf_nan=False)
     temp_test_stuck_timeout_ms: float = Field(default=8000, gt=0, allow_inf_nan=False)
+    fan_vs_power_loss_mv: int = Field(default=500, ge=0, le=6600)
+    fan_vs_min_mv: int = Field(default=3000, ge=0, le=6600)
     alive_freeze_threshold: int = Field(default=3, ge=1, le=50)
     b_fault_encoding: Literal["code", "bitmask"] = "code"
     uart_target: str | None = None
@@ -121,6 +123,12 @@ class LiveAideEcuSpecification(BaseModel):
             raise ValueError(
                 "A_FAN_CMD, A_THERMAL_STATUS, and B_FAN_STATUS CAN IDs must be distinct"
             )
+        return self
+
+    @model_validator(mode="after")
+    def validate_voltage_thresholds(self) -> "LiveAideEcuSpecification":
+        if self.fan_vs_power_loss_mv > self.fan_vs_min_mv:
+            raise ValueError("fan_vs_power_loss_mv must be <= fan_vs_min_mv")
         return self
 
 

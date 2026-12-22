@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     aide_temp_initial_stuck_timeout_ms: float | None = Field(default=None, gt=0, le=3600000)
     aide_temp_runtime_stuck_timeout_ms: float | None = Field(default=None, gt=0, le=3600000)
     aide_temp_test_stuck_timeout_ms: float | None = Field(default=None, gt=0, le=3600000)
+    aide_fan_vs_power_loss_mv: int | None = Field(default=None, ge=0, le=6600)
+    aide_fan_vs_min_mv: int | None = Field(default=None, ge=0, le=6600)
     aide_b_fault_encoding: Literal["code", "bitmask"] = "code"
     aide_include_uart: bool = False
     active_diag_enabled: bool = False
@@ -140,6 +142,8 @@ class Settings(BaseSettings):
         "aide_temp_initial_stuck_timeout_ms",
         "aide_temp_runtime_stuck_timeout_ms",
         "aide_temp_test_stuck_timeout_ms",
+        "aide_fan_vs_power_loss_mv",
+        "aide_fan_vs_min_mv",
         "active_diag_board_a_tx_can_id",
         "active_diag_board_a_rx_can_id",
         "active_diag_board_b_tx_can_id",
@@ -264,6 +268,14 @@ def build_live_specification(
             if settings.aide_temp_test_stuck_timeout_ms is not None
             else 8000.0
         )
+        fan_vs_power_loss_mv = (
+            settings.aide_fan_vs_power_loss_mv
+            if settings.aide_fan_vs_power_loss_mv is not None
+            else 500
+        )
+        fan_vs_min_mv = (
+            settings.aide_fan_vs_min_mv if settings.aide_fan_vs_min_mv is not None else 3000
+        )
         effective_scheme: AideCanIdScheme = (
             "custom"
             if (
@@ -284,6 +296,8 @@ def build_live_specification(
             temp_initial_stuck_timeout_ms=temp_initial_stuck_timeout_ms,
             temp_runtime_stuck_timeout_ms=temp_runtime_stuck_timeout_ms,
             temp_test_stuck_timeout_ms=temp_test_stuck_timeout_ms,
+            fan_vs_power_loss_mv=fan_vs_power_loss_mv,
+            fan_vs_min_mv=fan_vs_min_mv,
             b_fault_encoding=settings.aide_b_fault_encoding,
             uart_target=settings.collector_uart_target if settings.aide_include_uart else None,
         )
